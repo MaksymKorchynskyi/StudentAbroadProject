@@ -1,3 +1,4 @@
+import os
 import random
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -15,9 +16,15 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **kwargs):
-        # ЗАПОБІЖНИК: Ніколи не запускати на продакшені!
-        if not settings.DEBUG:
-            self.stdout.write(self.style.ERROR("ПОМИЛКА: Не можна генерувати тестові дані на продакшені (DEBUG=False)!"))
+        # ЗАПОБІЖНИК: команда ВИДАЛЯЄ всі програми, університети та FAQ.
+        # Потрібні обидві умови: DEBUG=True і явний дозвіл, який задано лише
+        # в локальному docker-compose.yml. Випадково ввімкнений DEBUG на
+        # продакшені більше не робить реальні дані вразливими.
+        if not settings.DEBUG or os.getenv("ALLOW_DESTRUCTIVE_TEST_DATA") != "1":
+            self.stdout.write(self.style.ERROR(
+                "ПОМИЛКА: команда видаляє весь контент. Дозволено лише локально "
+                "(DEBUG=True і ALLOW_DESTRUCTIVE_TEST_DATA=1, див. docker-compose.yml)."
+            ))
             return
 
         self.stdout.write(self.style.WARNING("Видалення старих даних..."))

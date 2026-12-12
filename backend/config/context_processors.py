@@ -1,21 +1,20 @@
-# backend/config/context_processors.py
-"""
-SEO Context Processors for StudentAbroad
-Provides default meta tags and SEO data to all templates.
-"""
+from django.conf import settings
+from django.templatetags.static import static
 
 
 def seo_defaults(request):
-    """
-    Adds default SEO metadata to template context.
-    Individual views can override these values.
-    """
+    """Default SEO metadata for every template; views can override any key."""
+    site_url = settings.SITE_URL
     return {
-        'default_meta_title': 'StudentAbroad - Study Abroad Programs for Ukrainian Students',
-        'default_meta_title_uk': 'StudentAbroad - Програми навчання за кордоном для українських студентів',
-        'default_meta_description': 'Browse exchange programs, universities, and study abroad opportunities for Ukrainian students. Get honest reviews and insights directly from other students.',
-        'default_meta_description_uk': 'Переглядай програми обміну, університети та можливості навчання за кордоном для українських студентів. Отримуй чесні відгуки та поради від інших студентів.',
-        'default_og_image': request.build_absolute_uri('/static/project/img/bg.png'),
-        'site_name': 'StudentAbroad',
-        'canonical_url': request.build_absolute_uri(request.path),
+        "site_url": site_url,
+        "site_name": "StudentAbroad",
+        "default_meta_title": "Study Abroad Programs & Universities | StudentAbroad",
+        "default_meta_description": (
+            "Browse exchange programs, universities, and study abroad opportunities for "
+            "Ukrainian students. Get honest reviews and insights directly from other students."
+        ),
+        "default_og_image": site_url + static("project/img/og-image.jpg"),
+        # Канонічна адреса завжди на основному домені й без query-параметрів.
+        "canonical_url": site_url + request.path,
+        "turnstile_site_key": settings.TURNSTILE_SITE_KEY,
     }

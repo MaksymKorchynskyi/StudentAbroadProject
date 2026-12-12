@@ -1,6 +1,4 @@
 from django.contrib import admin
-from django import forms
-from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
 from .models import Program
@@ -36,7 +34,7 @@ class ProgramAdmin(ModelAdmin):
     )
     
     list_editable = ('is_approved',)
-    readonly_fields = ('created_at', 'updated_at')
+    readonly_fields = ('created_at', 'updated_at', 'university_text', 'home_university_text')
     
     # Performance optimization for large datasets
     list_select_related = ('university', 'home_university')
@@ -46,28 +44,28 @@ class ProgramAdmin(ModelAdmin):
             'fields': ('name_uk', 'name_en', 'slug', 'is_approved')
         }),
         
-        ('Університет Прийому', {
+        ('Закордонний університет (університет-партнер)', {
             'fields': (
                 'university',          
                 'university_details'   
             ),
-            'description': "Якщо поле 'Університет' пусте або обрано невірне, перевірте 'Інформація про університет'."
+            'description': "Якщо університет не обрано зі списку, подивіться коментар заявника: там може бути назва університету, якого ще немає на сайті."
         }),
         
-        ('Домашній Університет', {
+        ('Український університет (базовий)', {
             'fields': (
                 'home_university',
                 'home_university_details'
             )
         }),
 
-        ('Факультет та Рівень', {
+        ('Факультет і рівень навчання', {
             'fields': ('faculty_uk', 'faculty_en', 'faculty_details',
                        'study_level', 'level_details', 'program_type'),
-            'description': "Якщо користувач натиснув '+', його коментар буде в полях 'Деталі...'."
+            'description': "«Коментар заявника» — те, що він написав у полі «+» у формі."
         }),
         
-        ('Опис та Відгук', {
+        ('Опис і відгук', {
             'fields': ('description_uk', 'description_en', 'testimonial_uk', 'testimonial_en')
         }),
         
@@ -80,10 +78,25 @@ class ProgramAdmin(ModelAdmin):
             'classes': ('collapse',)
         }),
         
-        ('Інформація про заявника', {
-            'fields': ('submitted_by_name', 'submitted_by_email', 'created_at', 'updated_at')
+        ('Автор заявки', {
+            'fields': ('submitted_by_name', 'submitted_by_email', 'created_at', 'updated_at'),
+            'description': "Ім'я показується на сторінці програми. Email ніде на сайті не показується."
+        }),
+
+        ('Архів: дані зі старої форми (лише перегляд)', {
+            'fields': ('university_text', 'home_university_text'),
+            'classes': ('collapse',),
+            'description': "Дані зі старої версії форми. Збережені, щоб нічого не загубилось."
         }),
     )
+    ARCHIVE_FIELDS = ('university_text', 'home_university_text')
+
+    def get_fieldsets(self, request, obj=None):
+        # The archive block is shown only on old records that actually have data in it.
+        fieldsets = super().get_fieldsets(request, obj)
+        if obj is None or not any(getattr(obj, f) for f in self.ARCHIVE_FIELDS):
+            fieldsets = [fs for fs in fieldsets if tuple(fs[1].get('fields', ())) != self.ARCHIVE_FIELDS]
+        return fieldsets
 
     # Custom display with Unfold badges
     @display(
@@ -109,18 +122,20 @@ class ProgramAdmin(ModelAdmin):
         count = queryset.update(is_approved=True)
         self.message_user(request, f"✅ Опубліковано {count} програм(и)")
 
-    @action(description="📝 Перевести у чернетки")
+    @action(description="📝 Зняти з публікації (у чернетки)")
     def make_draft(self, request, queryset):
         count = queryset.update(is_approved=False)
         self.message_user(request, f"📝 Переведено у чернетки {count} програм(и)")
 
-    @action(description="📋 Дублювати програму")
+    @action(description="📋 Створити копії вибраних (як чернетки)")
     def duplicate_program(self, request, queryset):
+        count = 0
         for program in queryset:
             program.pk = None
             program.slug = ''  # Will auto-generate
-            program.name_uk = f"[КОПІЯ] {program.name_uk}"
-            program.name_en = f"[COPY] {program.name_en}" if program.name_en else ''
+            program.name_uk = f"[КОПІЯ] {program.name_uk}"[:200]
+            program.name_en = f"[COPY] {program.name_en}"[:200] if program.name_en else ''
             program.is_approved = False
             program.save()
-        self.message_user(request, f"📋 Продубльовано {queryset.count()} програм(и)")
+            count += 1
+        self.message_user(request, f"📋 Продубльовано {count} програм(и)")

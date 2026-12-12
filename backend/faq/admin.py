@@ -1,5 +1,5 @@
-from django.conf import settings
 from django.contrib import admin
+from django.db.models import Count
 from unfold.admin import ModelAdmin
 from unfold.decorators import display, action
 from .models import FAQCategory, FAQItem
@@ -12,11 +12,13 @@ class FAQCategoryAdmin(ModelAdmin):
     """
     list_display = ('name_en', 'name_ua', 'display_faq_count')
     search_fields = ('name_en', 'name_ua')
-    
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(faq_count=Count('faqitem'))
+
     def display_faq_count(self, obj):
-        count = obj.faqitem_set.count()
-        return f"{count} питань"
-    display_faq_count.short_description = 'Кількість FAQ'
+        return obj.faq_count
+    display_faq_count.short_description = 'Питань у категорії'
 
 
 @admin.register(FAQItem)
@@ -26,8 +28,9 @@ class FAQItemAdmin(ModelAdmin):
     Preserves all existing functionality with modern UI.
     """
     list_display = (
-        'question_en', 
-        'question_ua', 
+        'question_en',
+        'question_ua',
+        'order',
         'is_published',
         'display_published_badge',
         'display_categories', 
@@ -36,19 +39,19 @@ class FAQItemAdmin(ModelAdmin):
     )
     list_filter = ('categories', 'created_at', 'is_published')
     search_fields = ('question_en', 'question_ua', 'answer_en', 'answer_ua', 'author', 'author_ua')
-    list_editable = ('is_published',)
+    list_editable = ('order', 'is_published')
     filter_horizontal = ('categories',)
     readonly_fields = ('created_at', 'updated_at')
     
     fieldsets = (
-        ('English Content', {
+        ('Англійською', {
             'fields': ('question_en', 'answer_en', 'author', 'editor')
         }),
-        ('Ukrainian Content', {
+        ('Українською', {
             'fields': ('question_ua', 'answer_ua', 'author_ua', 'editor_ua')
         }),
-        ('Categories and Metadata', {
-            'fields': ('categories', 'is_published', 'created_at', 'updated_at')
+        ('Категорії, порядок і публікація', {
+            'fields': ('categories', 'order', 'is_published', 'created_at', 'updated_at')
         }),
     )
         
@@ -63,12 +66,15 @@ class FAQItemAdmin(ModelAdmin):
     def display_published_badge(self, obj):
         return obj.is_published, "Опубліковано" if obj.is_published else "Чернетка"
     
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('categories')
+
     def display_categories(self, obj):
         categories = obj.categories.all()
         if categories:
-            return ", ".join([cat.name_en for cat in categories])
+            return ", ".join(cat.name_ua or cat.name_en for cat in categories)
         return "—"
-    display_categories.short_description = 'Categories'
+    display_categories.short_description = 'Категорії'
     
     # ============================================================
     # CUSTOM ACTIONS
@@ -76,12 +82,12 @@ class FAQItemAdmin(ModelAdmin):
     
     actions = ['publish_selected', 'unpublish_selected']
     
-    @action(description="✅ Опублікувати вибрані FAQ")
+    @action(description="✅ Опублікувати вибрані питання")
     def publish_selected(self, request, queryset):
         count = queryset.update(is_published=True)
-        self.message_user(request, f"✅ Опубліковано {count} FAQ")
+        self.message_user(request, f"✅ Опубліковано питань: {count}")
     
-    @action(description="📝 Приховати вибрані FAQ")
+    @action(description="📝 Зняти з публікації вибрані питання")
     def unpublish_selected(self, request, queryset):
         count = queryset.update(is_published=False)
-        self.message_user(request, f"📝 Приховано {count} FAQ")
+        self.message_user(request, f"📝 Знято з публікації питань: {count}")
