@@ -1,3 +1,26 @@
+# ============================================================
+# StudentAbroad — production stack
+# ============================================================
+# Run it ONLY through deployment/scripts/deploy.sh (backup, migrations,
+# health checks, rollback). Manual commands, if ever needed:
+#   docker compose -p studentabroadproject -f docker-compose.prod.yml <command>
+#
+# !!! DATA SAFETY !!!
+# The compose project name ("studentabroadproject") and the volume names below
+# define where the production data lives:
+#   studentabroadproject_postgres_data_prod  <- the database
+#   studentabroadproject_media_volume        <- local media (if R2 is off)
+#   studentabroadproject_static_volume       <- collected static files
+# Never rename them and never change the Postgres major version (15) without a
+# dump/restore: a new name means a new, EMPTY volume.
+# ============================================================
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:15-alpine
@@ -9,6 +32,15 @@ services:
       POSTGRES_DB: ${DATABASE_NAME:-studentabroad_db}
       POSTGRES_USER: ${DATABASE_USER:-postgres}
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    # Give Postgres time for a clean shutdown (no crash recovery on restart).
+    stop_grace_period: 60s
+    logging: *default-logging
     networks:
       - app_network
 
@@ -16,19 +48,33 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    image: studentabroad-web:${IMAGE_TAG:-latest}
     container_name: studentabroad_web_prod
     restart: always
-    command: gunicorn --workers=3 --bind=0.0.0.0:8000 config.wsgi:application
+    command: ["gunicorn", "--config", "gunicorn.conf.py", "config.wsgi:application"]
     volumes:
       - static_volume:/app/backend/staticfiles
       - media_volume:/app/backend/media
+      - cache_volume:/app/backend/cache
     env_file:
       - .env
     environment:
-      - DATABASE_HOST=db
-      - DATABASE_PORT=5432
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      CACHE_DIR: /app/backend/cache
+    healthcheck:
+      # /healthz is answered by HealthCheckMiddleware (checks the database too).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     networks:
       - app_network
 
@@ -36,32 +82,46 @@ services:
     build:
       context: deployment/nginx
       dockerfile: Dockerfile
+    image: studentabroad-nginx:${IMAGE_TAG:-latest}
     container_name: studentabroad_nginx_prod
     restart: always
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - static_volume:/home/studentabroad/app/StudentAbroadProject/backend/staticfiles
-      - media_volume:/home/studentabroad/app/StudentAbroadProject/backend/media
-      - ./certbot/conf:/etc/letsencrypt
-      - ./certbot/www:/var/www/certbot
+      # The mount paths match the previous release, so a rollback to the old
+      # nginx image keeps working with this file.
+      - static_volume:/home/studentabroad/app/StudentAbroadProject/backend/staticfiles:ro
+      - media_volume:/home/studentabroad/app/StudentAbroadProject/backend/media:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       - web
+    # Re-read certificates every 6 hours (certbot renews them in its own container).
+    command: "/bin/sh -c 'while :; do sleep 6h & wait $${!}; nginx -s reload; done & exec nginx -g \"daemon off;\"'"
+    stop_signal: SIGQUIT  # graceful shutdown: finish in-flight requests
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     networks:
       - app_network
-    # Кожні 6 годин перечитуємо сертифікати (після того, як Certbot їх оновить)
-    command: "/bin/sh -c 'while :; do sleep 6h & wait $${!}; nginx -s reload; done & nginx -g \"daemon off;\"'"
 
   certbot:
-    image: certbot/certbot
+    image: certbot/certbot:v5.11.0
     container_name: studentabroad_certbot_prod
     restart: unless-stopped
     volumes:
       - ./certbot/conf:/etc/letsencrypt
       - ./certbot/www:/var/www/certbot
-    # Кожні 12 годин перевіряємо чи не час оновлювати сертифікат
-    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+    # Check twice a day whether the certificate needs renewing.
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $${!}; done;'"
+    logging: *default-logging
 
 networks:
   app_network:
@@ -70,3 +130,4 @@ volumes:
   postgres_data_prod:
   static_volume:
   media_volume:
+  cache_volume:

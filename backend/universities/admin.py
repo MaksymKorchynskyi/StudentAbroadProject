@@ -29,19 +29,19 @@ class UniversityAdmin(ModelAdmin):
     list_select_related = True
     
     fieldsets = (
-        ('Основна інформація (Українська)', {
+        ('Основне (українською)', {
             'fields': ('name_uk', 'country', 'location_uk', 'description_uk', 'is_approved')
         }),
-        ('Основна інформація (Англійська)', {
+        ('Основне (англійською)', {
             'fields': ('name_en', 'location_en', 'description_en')
         }),
-        ('Контактна інформація', {
+        ('Контакти', {
             'fields': ('contact_email', 'website_url')
         }),
-        ('Додаткова інформація (Українська)', {
+        ('Додаткова інформація (українською)', {
             'fields': ('additional_info_uk',)
         }),
-        ('Додаткова інформація (Англійська)', {
+        ('Додаткова інформація (англійською)', {
             'fields': ('additional_info_en',)
         }),
         ('Зображення', {
@@ -50,7 +50,7 @@ class UniversityAdmin(ModelAdmin):
                 'background_image', 'background_image_preview'
             )
         }),
-        ('Метадані', {
+        ('Службове: адреса сторінки і дати', {
             'fields': ('slug', 'created_at', 'updated_at'),
             'classes': ('collapse',)
         }),
@@ -70,10 +70,10 @@ class UniversityAdmin(ModelAdmin):
         if obj.logo:
             return format_html('<img src="{}" style="max-height: 60px; border-radius: 4px;"/>', obj.logo.url)
         return "—"
-    logo_preview.short_description = "Прев'ю логотипу"
+    logo_preview.short_description = "Перегляд логотипу"
 
     def background_image_preview(self, obj):
         if obj.background_image:
             return format_html('<img src="{}" style="max-height: 60px; border-radius: 4px;"/>', obj.background_image.url)
         return "—"
-    background_image_preview.short_description = "Прев'ю фону"
+    background_image_preview.short_description = "Перегляд фону"

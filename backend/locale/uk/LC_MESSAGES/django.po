@@ -1,0 +1,255 @@
+# Українські назви інтерфейсу адмінки (django).
+# Unfold не має української; деякі стандартні фрази Django уточнено.
+# Після зміни: cd backend && python manage.py compilemessages -l uk  (потрібен gettext),
+# і закомітити і .po, і .mo — сервер бере готовий .mo.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: StudentAbroad admin\n"
+"PO-Revision-Date: 2026-12-12 00:00+0200\n"
+"Last-Translator: StudentAbroad\n"
+"Language-Team: Ukrainian\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=4; plural=(n % 1 == 0 && n % 10 == 1 && n % 100 != 11 ? 0 : n % 1 == 0 && n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : n % 1 == 0 && (n % 10 ==0 || (n % 10 >=5 && n % 10 <=9) || (n % 100 >=11 && n % 100 <=14 )) ? 2: 3);\n"
+
+# --- Django: зрозуміліші формулювання замість стандартних ---
+
+#, python-format
+msgid " By %(filter_title)s "
+msgstr " %(filter_title)s "
+
+#, python-format
+msgid "Add another %(model)s"
+msgstr "Додати новий запис: %(model)s"
+
+#, python-format
+msgid "Change selected %(model)s"
+msgstr "Змінити вибраний запис: %(model)s"
+
+#, python-format
+msgid "Delete selected %(model)s"
+msgstr "Видалити вибраний запис: %(model)s"
+
+#, python-format
+msgid "View selected %(model)s"
+msgstr "Переглянути вибраний запис: %(model)s"
+
+#, python-format
+msgid "Add %(name)s"
+msgstr "Новий запис: %(name)s"
+
+#, python-format
+msgid "Add %s"
+msgstr "Новий запис: %s"
+
+#, python-format
+msgid "Change %s"
+msgstr "Редагування: %s"
+
+#, python-format
+msgid "View %s"
+msgstr "Перегляд: %s"
+
+#, python-format
+msgid "Select %s to change"
+msgstr "%s: усі записи"
+
+#, python-format
+msgid "Select %s to view"
+msgstr "%s: усі записи"
+
+msgid "Site administration"
+msgstr "Головна"
+
+msgid "Hold down “Control”, or “Command” on a Mac, to select more than one."
+msgstr "Щоб вибрати кілька, утримуйте «Control» (на Mac — «Command»)."
+
+# --- Unfold (тема адмінки): у пакета немає української ---
+
+msgid "Select record"
+msgstr "Вибрати запис"
+
+msgid "Select action"
+msgstr "Виберіть дію"
+
+msgid "Select action to run"
+msgstr "Виберіть дію"
+
+msgid "Run"
+msgstr "Виконати"
+
+msgid "Welcome back to"
+msgstr "Вхід до"
+
+msgid "Forgotten your password or username?"
+msgstr "Забули пароль або ім'я користувача?"
+
+msgid "Type to search"
+msgstr "Пошук"
+
+msgid "You have been successfully logged out from the administration"
+msgstr "Ви вийшли з адмінки"
+
+msgid "No data"
+msgstr "Немає даних"
+
+msgid "All applications"
+msgstr "Усі розділи"
+
+msgid "True"
+msgstr "Так"
+
+msgid "False"
+msgstr "Ні"
+
+msgid "Apply Filters"
+msgstr "Застосувати фільтри"
+
+msgid "Navigate"
+msgstr "Перейти"
+
+msgid "Select"
+msgstr "Вибрати"
+
+msgid "Recent searches"
+msgstr "Нещодавні пошуки"
+
+msgid "Nothing matched your search"
+msgstr "Нічого не знайдено"
+
+msgid "Cancel"
+msgstr "Скасувати"
+
+msgid "Record picture"
+msgstr "Зображення запису"
+
+msgid "This item will be deleted."
+msgstr "Цей запис буде видалено."
+
+msgid "Click to cancel"
+msgstr "Натисніть, щоб скасувати"
+
+msgid "No results found"
+msgstr "Нічого не знайдено"
+
+msgid "This page yielded into no results."
+msgstr "За цим запитом нічого не знайдено."
+
+msgid "Reset filters"
+msgstr "Скинути фільтри"
+
+msgid "Image preview"
+msgstr "Перегляд зображення"
+
+msgid "Click to download"
+msgstr "Натисніть, щоб завантажити"
+
+msgid "Go back"
+msgstr "Назад"
+
+msgid "Previous"
+msgstr "Попередня"
+
+msgid "Next"
+msgstr "Наступна"
+
+msgid "Search apps and models..."
+msgstr "Пошук розділів…"
+
+msgid "Available shortcuts"
+msgstr "Гарячі клавіші"
+
+msgid "Global shortcuts"
+msgstr "Загальні"
+
+msgid "Open command tool"
+msgstr "Відкрити пошук"
+
+msgid "Open shortcuts list"
+msgstr "Показати гарячі клавіші"
+
+msgid "Toggle sidebar"
+msgstr "Показати або сховати бічне меню"
+
+msgid "Toggle dark/light mode"
+msgstr "Темна або світла тема"
+
+msgid "Changelist shortcuts"
+msgstr "У списку записів"
+
+msgid "Toggle filter"
+msgstr "Показати або сховати фільтри"
+
+msgid "Create new record"
+msgstr "Створити новий запис"
+
+msgid "Command tool shortcuts"
+msgstr "У пошуку"
+
+msgid "Open selection"
+msgstr "Відкрити вибране"
+
+msgid "Open selection in new tab"
+msgstr "Відкрити вибране в новій вкладці"
+
+msgid "General"
+msgstr "Загальне"
+
+msgid "Light"
+msgstr "Світла"
+
+msgid "Dark"
+msgstr "Темна"
+
+msgid "System"
+msgstr "Як у системі"
+
+msgid "Return to site"
+msgstr "Повернутися на сайт"
+
+msgid "Choose file to upload"
+msgstr "Виберіть файл"
+
+msgid "Toggle password visibility"
+msgstr "Показати або сховати пароль"
+
+msgid "Welcome"
+msgstr "Вітаємо"
+
+msgid "Date"
+msgstr "Дата"
+
+msgid "Select value"
+msgstr "Виберіть значення"
+
+msgid "After you've created a user, you’ll be able to edit more user options."
+msgstr "Після створення користувача ви зможете змінити інші його налаштування."
+
+msgid "From"
+msgstr "Від"
+
+msgid "To"
+msgstr "До"
+
+msgid "Date from"
+msgstr "Дата від"
+
+msgid "Date to"
+msgstr "Дата до"
+
+msgid "Not enough data."
+msgstr "Недостатньо даних."
+
+msgid "Raw passwords are not stored, so there is no way to see this user’s password, but you can change the password using <a href=\"{}\" class=\"text-primary-600 dark:text-primary-500\">this form</a>."
+msgstr "Паролі не зберігаються у відкритому вигляді, тому пароль цього користувача побачити неможливо, але його можна змінити за допомогою <a href=\"{}\" class=\"text-primary-600 dark:text-primary-500\">цієї форми</a>."
+
+#, python-format
+msgid "\n            Found <span class=\"font-medium text-important\">%(counter)s</span> result in %(time)s seconds\n        "
+msgid_plural "\n            Found <span class=\"font-medium text-important\">%(counter)s</span> results in %(time)s seconds\n        "
+msgstr[0] "\n            Знайдено <span class=\"font-medium text-important\">%(counter)s</span> результат за %(time)s с\n        "
+msgstr[1] "\n            Знайдено <span class=\"font-medium text-important\">%(counter)s</span> результати за %(time)s с\n        "
+msgstr[2] "\n            Знайдено <span class=\"font-medium text-important\">%(counter)s</span> результатів за %(time)s с\n        "
+msgstr[3] "\n            Знайдено <span class=\"font-medium text-important\">%(counter)s</span> результату за %(time)s с\n        "

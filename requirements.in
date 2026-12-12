@@ -1,0 +1,17 @@
+# Прямі залежності продакшну. Після зміни цього файлу перегенеруйте requirements.txt:
+#   uv pip compile requirements.in --python-version 3.12 --python-platform linux -o requirements.txt
+# Версії базових пакетів зафіксовані на тих, з якими сайт перевірено.
+Django==5.2.20
+psycopg2-binary==2.9.13
+djangorestframework==3.18.3
+django-cors-headers==4.9.0
+django-countries==9.1.0
+django-unfold==0.110.1
+django-storages[s3]==1.14.6
+django-axes==9.1.0
+python-dotenv==1.2.4
+Pillow==13.0.0
+gunicorn==27.0.1
+whitenoise==6.12.0
+requests==2.34.2
+sentry-sdk[django]==3.1.0

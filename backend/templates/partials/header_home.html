@@ -1,0 +1,26 @@
+{% load static %}
+<header class="header" id="header-footer-color">
+  <div class="container">
+    <div class="header__container">
+      <div class="main-logo">
+        <a href="{% url 'index' %}" aria-label="StudentAbroad – home">
+          <img src="{% static 'project/img/ui/logo-home.webp' %}" width="168" height="44" alt="StudentAbroad">
+        </a>
+      </div>
+
+      {% include "partials/nav_links.html" with nav_class="header__nav" list_class="header__menu" link_class="link" %}
+
+      <div class="lang-search">
+        {% include "partials/lang_switch.html" with switch_class="language-switch" %}
+        {% include "partials/search_form.html" with form_class="search-box" %}
+      </div>
+
+      <input type="checkbox" id="burger-toggle" aria-label="Menu">
+      <label for="burger-toggle" class="burger" aria-label="Toggle menu">
+        <span></span>
+      </label>
+    </div>
+  </div>
+
+  {% include "partials/mobile_menu.html" %}
+</header>

@@ -27,3 +27,9 @@ backend/media/university_logos/*
 backend/media/university_backgrounds/*
 !backend/media/university_logos/.gitkeep
 !backend/media/university_backgrounds/.gitkeep
+# Server-side state (certificates, deploy state, backups)
+certbot/
+.deploy/
+backups/
+*.dump
+*.partial

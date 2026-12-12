@@ -1,3 +1,16 @@
+import { translateElement } from "./language-switcher.js";
+
+const LABELS = {
+  more: { en: "Read more", ua: "Читати більше" },
+  less: { en: "Read less", ua: "Згорнути" },
+};
+
+function setButtonLabel(button, state) {
+  button.dataset.en = LABELS[state].en;
+  button.dataset.ua = LABELS[state].ua;
+  translateElement(button);
+}
+
 export function initFAQ() {
   const faqQuestions = document.querySelectorAll(".faq__toggle-question");
 
@@ -26,8 +39,9 @@ export function initFAQ() {
     if (faqAnswer) faqAnswer.classList.remove("active");
     if (faqMetaBottom) faqMetaBottom.classList.remove("active");
     if (readMoreButton) {
-      readMoreButton.textContent = "Read more";
+      setButtonLabel(readMoreButton, "more");
       readMoreButton.style.display = "inline-block";
+      readMoreButton.setAttribute("aria-expanded", "false");
     }
 
     topMetaParagraphs.forEach((p) => {
@@ -61,9 +75,8 @@ export function initFAQ() {
           if (topDate) topDate.style.display = "";
         }
 
-        readMoreButton.textContent = newExpandedState
-          ? "Read less"
-          : "Read more";
+        setButtonLabel(readMoreButton, newExpandedState ? "less" : "more");
+        readMoreButton.setAttribute("aria-expanded", String(newExpandedState));
 
         if (newExpandedState) {
           question.scrollIntoView({ behavior: "smooth", block: "start" });

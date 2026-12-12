@@ -1,39 +1,27 @@
-# Django Core and Database
-Django>=5.1,<6.0
-psycopg2-binary>=2.9.0
-
-# Django REST Framework
-djangorestframework>=3.14.0
-
-# CORS Headers
-django-cors-headers>=4.0.0
-
-# Country Fields
-django-countries>=7.5.0
-
-# Filtering
-django-filter>=23.0
-
-# Environment Variables
-python-dotenv>=1.0.0
-
-# Image Processing (for ImageField)
-Pillow>=10.0.0
-
-# === PRODUCTION ===
-# WSGI HTTP Server (замість вбудованого runserver)
-gunicorn>=21.2.0
-
-# Статика на продакшні (fallback якщо Nginx не налаштований)
-whitenoise>=6.5.0
-
-# Admin UI (використовується в INSTALLED_APPS та admin.py)
-django-unfold>=0.40.0
-
-# HTTP requests (для верифікації Cloudflare Turnstile)
-requests>=2.31.0
-
-# Cloudflare R2 Media Storage
-django-storages>=1.14.0
-boto3>=1.34.0
-django-cleanup>=8.1.0
+asgiref==3.13.0           # via django, django-axes, django-cors-headers, django-countries
+boto3==1.44.23            # via django-storages
+botocore==1.44.23         # via boto3, s3transfer
+certifi==2026.11.20       # via requests, sentry-sdk
+charset-normalizer==3.5.3  # via requests
+django==5.2.20            # via django-axes, django-cors-headers, django-storages, django-unfold, djangorestframework, -r requirements.in
+django-axes==9.1.0        # via -r requirements.in
+django-cors-headers==4.9.0  # via -r requirements.in
+django-countries==9.1.0   # via -r requirements.in
+django-storages==1.14.6   # via -r requirements.in
+django-unfold==0.110.1    # via -r requirements.in
+djangorestframework==3.18.3  # via -r requirements.in
+gunicorn==27.0.1          # via -r requirements.in
+idna==3.22                # via requests
+jmespath==1.1.0           # via boto3, botocore
+pillow==13.0.0            # via -r requirements.in
+psycopg2-binary==2.9.13   # via -r requirements.in
+python-dateutil==2.9.0.post0  # via botocore
+python-dotenv==1.2.4      # via -r requirements.in
+requests==2.34.2          # via -r requirements.in
+s3transfer==0.19.3        # via boto3
+sentry-sdk==3.1.0         # via -r requirements.in
+six==1.17.0               # via python-dateutil
+sqlparse==0.6.1           # via django
+typing-extensions==4.16.0  # via django-countries
+urllib3==2.8.0            # via botocore, requests, sentry-sdk
+whitenoise==6.12.0        # via -r requirements.in

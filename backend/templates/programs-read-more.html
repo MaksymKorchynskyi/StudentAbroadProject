@@ -1,9 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block meta_title %}{{ meta_title|default:"Program Details | StudentAbroad" }}{% endblock %}
-{% block meta_description %}{{ meta_description|default:"Learn about this exchange program opportunity." }}{% endblock %}
-{% block og_type %}article{% endblock %}
 
 {% block schema_json_ld %}
 {% if program %}
@@ -29,7 +26,7 @@
 
 {% block content %}
 <section class="back-button-gray">
-  <a href="javascript:history.back()" class="go-back_conf">
+  <a href="{% url 'program-list' %}" class="go-back_conf" data-history-back>
     <svg class="icon" width="16.68" height="8" viewBox="0 0 15 32" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path
         d="M0.551 17.884c-0.735-0.876-0.735-2.298 0-3.174l11.292-13.452c0.735-0.876 1.929-0.876 2.664 0s0.735 2.298 0 3.174l-9.963 11.869 9.957 11.869c0.735 0.876 0.735 2.298 0 3.174s-1.929 0.876-2.664 0l-11.292-13.452 0.006-0.007z"
@@ -40,23 +37,7 @@
 </section>
 
 <div class="program-name" id="program-section">
-  <h1 class="container"
-    data-en="{{ program.name_en|default:program.name_uk }} {% if not program.home_university and not program.university %}(Any University){% elif not program.home_university %}(Any University - {{ program.university.name_en|default:program.university.name_uk }}){% elif not program.university %}({{ program.home_university.name_en|default:program.home_university.name_uk }} - Any University){% else %}({{ program.home_university.name_en|default:program.home_university.name_uk }} - {{ program.university.name_en|default:program.university.name_uk }}){% endif %}"
-    data-ua="{{ program.name_uk }} {% if not program.home_university and not program.university %}(Будь-який університет){% elif not program.home_university %}(Будь-який університет - {{ program.university.name_uk }}){% elif not program.university %}({{ program.home_university.name_uk }} - Будь-який університет){% else %}({{ program.home_university.name_uk }} - {{ program.university.name_uk }}){% endif %}">
-
-    {{ program.name_en|default:program.name_uk }}
-
-    {% if not program.home_university and not program.university %}
-    (Any University)
-    {% elif not program.home_university %}
-    (Any University - {{ program.university.name_en|default:program.university.name_uk }})
-    {% elif not program.university %}
-    ({{ program.home_university.name_en|default:program.home_university.name_uk }} - Any University)
-    {% else %}
-    ({{ program.home_university.name_en|default:program.home_university.name_uk }} - {{
-    program.university.name_en|default:program.university.name_uk }})
-    {% endif %}
-  </h1>
+  <h1 class="container" data-en="{{ program.display_title_en }}" data-ua="{{ program.display_title_uk }}">{{ program.display_title_en }}</h1>
 </div>
 
 <section>
@@ -112,7 +93,7 @@
 
 <section class="program-body">
   <section class="left-section">
-    <img class="icon-img" src="{% static 'project/img/quotation.svg' %}" alt="Quote" />
+    <img class="icon-img" width="23" height="23" src="{% static 'project/img/ui/icon-quote.webp' %}" alt="" />
 
     <p class="description" data-en="{{ program.testimonial_en }}" data-ua="{{ program.testimonial_uk }}">
       {{ program.testimonial_en|default:program.testimonial_uk }}
@@ -139,7 +120,7 @@
 
     <div class="links-group">
       {% for link in useful_links %}
-      <a href="{{ link.url }}" class="blue-links" target="_blank" data-en="{{ link.title_en }}"
+      <a href="{{ link.url }}" class="blue-links" target="_blank" rel="noopener noreferrer" data-en="{{ link.title_en }}"
         data-ua="{{ link.title_uk }}">
         {{ link.title_en }}
       </a><br>
@@ -147,14 +128,6 @@
       <p class="thin-text" data-en="No links available" data-ua="Посилання відсутні">
         No links available
       </p>
-      {% endfor %}
-    </div>
-
-    <div class="links-group" data-lang-content="ua" style="display: none;">
-      {% for link in useful_links_uk %}
-      <a href="{{ link.url }}" class="blue-links" target="_blank">{{ link.title }}</a><br>
-      {% empty %}
-      <p class="thin-text">Посилання відсутні</p>
       {% endfor %}
     </div>
 

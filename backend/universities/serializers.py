@@ -15,8 +15,9 @@ class UniversitySerializer(serializers.ModelSerializer):
             'id', 'name', 'country', 'location',
             'description', 'contact_email', 'website_url',
             'additional_info', 'logo_url', 'background_image_url',
-            'is_approved', 'created_at', 'updated_at'
+            'created_at', 'updated_at'
         ]
+        read_only_fields = fields
     
     def get_name(self, obj):
         request = self.context.get('request')
@@ -51,18 +52,18 @@ class UniversitySerializer(serializers.ModelSerializer):
         return obj.additional_info_uk
     
     def get_logo_url(self, obj):
-        request = self.context.get('request')
-        if obj.logo and request:
-            return request.build_absolute_uri(obj.logo.url)
-        return None
-    
-    def get_background_image_url(self, obj):
-        request = self.context.get('request')
-        if obj.background_image and request:
-            return request.build_absolute_uri(obj.background_image.url)
-        return None
+        return self._absolute_file_url(obj.logo)
 
-# ДОДАЙТЕ ЦЕЙ НОВИЙ SERIALIZER
+    def get_background_image_url(self, obj):
+        return self._absolute_file_url(obj.background_image)
+
+    def _absolute_file_url(self, field_file):
+        if not field_file:
+            return None
+        request = self.context.get('request')
+        url = field_file.url
+        return request.build_absolute_uri(url) if request else url
+
 class UniversityOptionsSerializer(serializers.ModelSerializer):
     """Простий serializer для вибору університетів у формі"""
     

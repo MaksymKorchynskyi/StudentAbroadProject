@@ -1,384 +1,397 @@
-from django.shortcuts import render, get_object_or_404
-from django.http import JsonResponse, HttpResponsePermanentRedirect
+import json
+import logging
 from urllib.parse import urlencode
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
+from django.http import HttpResponsePermanentRedirect, JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
+from django.utils import translation
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+from django_countries import countries as all_countries
 from rest_framework import generics
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import Q
-from django.conf import settings
-from django.core.cache import cache
+
+from config.http import get_client_ip
+from universities.models import University
+
+from . import protection
 from .models import Program
 from .serializers import ProgramSerializer
-from universities.models import University
-import json
-import logging
-import re
-import time
-import requests as http_requests
 
 logger = logging.getLogger(__name__)
 
-# ... (API Views залишаються без змін) ...
-class ProgramList(generics.ListCreateAPIView):
+_PROGRAM_RELATED = ("university", "home_university")
+
+
+# ============================================================
+# ПУБЛІЧНИЙ API (тільки читання, лише опубліковані програми)
+# ============================================================
+class ProgramList(generics.ListAPIView):
     serializer_class = ProgramSerializer
     permission_classes = [AllowAny]
+
     def get_queryset(self):
-        queryset = Program.objects.filter(is_approved=True) if self.request.method == 'GET' else Program.objects.all()
-        search = self.request.query_params.get('search')
+        queryset = Program.objects.filter(is_approved=True).select_related(*_PROGRAM_RELATED)
+        search = self.request.query_params.get("search", "").strip()[:100]
         if search:
             queryset = queryset.filter(
-                Q(name_uk__icontains=search) | Q(name_en__icontains=search) |
-                Q(description_uk__icontains=search) | Q(description_en__icontains=search) |
-                Q(faculty_uk__icontains=search) | Q(faculty_en__icontains=search)
+                Q(name_uk__icontains=search) | Q(name_en__icontains=search)
+                | Q(description_uk__icontains=search) | Q(description_en__icontains=search)
+                | Q(faculty_uk__icontains=search) | Q(faculty_en__icontains=search)
             )
         return queryset
-    def perform_create(self, serializer):
-        serializer.save(is_approved=False)
+
 
 class ProgramDetail(generics.RetrieveAPIView):
-    """Read-only API для перегляду окремої програми (Update/Delete — тільки через адмін-панель)"""
-    queryset = Program.objects.filter(is_approved=True)
+    queryset = Program.objects.filter(is_approved=True).select_related(*_PROGRAM_RELATED)
     serializer_class = ProgramSerializer
     permission_classes = [AllowAny]
+
 
 class UniversityPrograms(generics.ListAPIView):
     serializer_class = ProgramSerializer
     permission_classes = [AllowAny]
+
     def get_queryset(self):
-        university_id = self.kwargs['university_id']
-        return Program.objects.filter(university_id=university_id, is_approved=True)
+        return Program.objects.filter(
+            university_id=self.kwargs["university_id"], is_approved=True
+        ).select_related(*_PROGRAM_RELATED)
+
 
 class HomeUniversityPrograms(generics.ListAPIView):
     serializer_class = ProgramSerializer
     permission_classes = [AllowAny]
+
     def get_queryset(self):
-        home_university = self.request.query_params.get('home_university', '')
-        return Program.objects.filter(
-            Q(home_university__name_uk__icontains=home_university) |
-            Q(home_university__name_en__icontains=home_university),
-            is_approved=True
-        )
+        home_university = self.request.query_params.get("home_university", "").strip()[:200]
+        queryset = Program.objects.filter(is_approved=True).select_related(*_PROGRAM_RELATED)
+        if home_university:
+            queryset = queryset.filter(
+                Q(home_university__name_uk__icontains=home_university)
+                | Q(home_university__name_en__icontains=home_university)
+            )
+        return queryset
+
 
 class ProgramOptions(APIView):
+    """Public list of choices. The labels are fixed here, in English, as the API has
+    always returned them; the model's choices carry the Ukrainian admin labels."""
     permission_classes = [AllowAny]
+
+    STUDY_LEVELS = {"Bachelor": "Bachelor", "Master": "Master", "PhD": "PhD", "Other": "Other"}
+    PROGRAM_TYPES = {"exchange": "Exchange Program", "degree": "Degree Program", "short_term": "Short-term Program"}
+
     def get(self, request):
-        options = {
-            'study_levels': dict(Program.STUDY_LEVEL_CHOICES),
-            'program_types': dict(Program.PROGRAM_TYPE_CHOICES)
-        }
-        return Response(options)
+        return Response({"study_levels": self.STUDY_LEVELS, "program_types": self.PROGRAM_TYPES})
 
-# --- VIEWS ДЛЯ САЙТУ ---
 
+# ============================================================
+# СТОРІНКИ САЙТУ
+# ============================================================
 def program_list_page(request):
-    programs = Program.objects.filter(is_approved=True).select_related(
-        'university', 'home_university'
-    ).order_by('-created_at')
-    home_universities = University.objects.filter(home_programs__is_approved=True).distinct().order_by('name_uk')
-    
-    context = {
-        'programs': programs,
-        'home_universities': home_universities,
-        # SEO Meta
-        'meta_title': 'Study Abroad Programs | StudentAbroad',
-        'meta_title_uk': 'Програми навчання за кордоном | StudentAbroad',
-        'meta_description': 'Browse exchange programs for Ukrainian students. Find Bachelor, Master, and PhD opportunities at universities worldwide.',
-        'meta_description_uk': 'Переглядай програми обміну для українських студентів. Знайди можливості бакалаврату, магістратури та PhD в університетах світу.',
-    }
-    return render(request, 'program-list.html', context)
+    programs = (
+        Program.objects.filter(is_approved=True)
+        .select_related(*_PROGRAM_RELATED)
+        .order_by("-created_at")
+    )
+    home_universities = (
+        University.objects.filter(home_programs__is_approved=True).distinct().order_by("name_uk")
+    )
+    return render(request, "program-list.html", {
+        "programs": programs,
+        "home_universities": home_universities,
+        "meta_title": "Study Abroad Programs | StudentAbroad",
+        "meta_description": (
+            "Browse exchange programs for Ukrainian students. Find Bachelor, Master, "
+            "and PhD opportunities at universities worldwide."
+        ),
+    })
+
 
 def program_detail_page(request, slug=None):
-    """
-    View for program detail page.
-    - Slug-based URLs (/program/<slug>/) render the page directly
-    - Legacy URLs (?id=X) do 301 redirect to slug URL (preserving query params)
-    """
-    # Handle legacy ?id= parameter with 301 redirect
+    """Slug URL renders the page; legacy ?id= URLs get a 301 to the slug URL."""
     if not slug:
-        program_id = request.GET.get('id')
-        if program_id:
-            program = get_object_or_404(Program, pk=program_id)
-            
-            # Build redirect URL with preserved query params (except 'id')
-            redirect_url = program.get_absolute_url()
-            
-            # Preserve other query params for marketing tracking
-            query_params = request.GET.copy()
-            query_params.pop('id', None)  # Remove 'id' param
-            if query_params:
-                redirect_url = f"{redirect_url}?{urlencode(query_params)}"
-            
-            return HttpResponsePermanentRedirect(redirect_url)
-        else:
-            # No slug and no id - return empty context
-            return render(request, 'programs-read-more.html', {})
-    
-    # Slug-based URL - render the page
+        program_id = request.GET.get("id", "").strip()
+        if not program_id.isdigit():
+            return HttpResponsePermanentRedirect(reverse("program-list"))
+        program = get_object_or_404(Program, pk=int(program_id), is_approved=True)
+        redirect_url = program.get_absolute_url()
+        query_params = request.GET.copy()
+        query_params.pop("id", None)
+        if query_params:
+            redirect_url = f"{redirect_url}?{urlencode(query_params, doseq=True)}"
+        return HttpResponsePermanentRedirect(redirect_url)
+
     program = get_object_or_404(
-        Program.objects.select_related('university', 'home_university'),
-        slug=slug,
-        is_approved=True
+        Program.objects.select_related(*_PROGRAM_RELATED), slug=slug, is_approved=True
     )
-    
-    # SEO Meta - dynamic from program data
-    program_name = program.name_en or program.name_uk or 'Program'
-    description = (program.description_en or program.description_uk or '')[:160]
-    
-    # Fallback if description is empty
+    program_name = program.name_en or program.name_uk or "Program"
+    description = (program.description_en or program.description_uk or "").strip()[:160]
     if not description:
-        description = f"Learn about {program_name} exchange program at StudentAbroad. Find details about requirements, deadlines, and application process."
-    
-    context = {
-        'program': program,
-        'useful_links': program.get_useful_links_combined(),
-        # SEO Meta
-        'meta_title': f'{program_name} | StudentAbroad',
-        'meta_description': description,
-        'og_type': 'article',
-        # Breadcrumbs for SEO
-        'breadcrumbs': [
-            {'name': 'Home', 'name_uk': 'Головна', 'url': '/'},
-            {'name': 'Programs', 'name_uk': 'Програми', 'url': '/program-list.html'},
-            {'name': program_name, 'name_uk': program.name_uk or program_name, 'url': program.get_absolute_url()},
-        ],
-    }
-    return render(request, 'programs-read-more.html', context)
-
-
-# ============================================================
-# FORM PROTECTION HELPERS
-# ============================================================
-
-def _get_client_ip(request):
-    """Отримує реальний IP клієнта (враховуючи Nginx/Cloudflare proxy)."""
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR', '')
-
-
-def _verify_turnstile(token, remote_ip):
-    """Перевірка Cloudflare Turnstile токена на сервері."""
-    if not settings.TURNSTILE_SECRET_KEY:
-        # Turnstile не налаштований (локальна розробка) — пропускаємо
-        return True
-    
-    if not token:
-        return False
-    
-    try:
-        response = http_requests.post(
-            'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-            data={
-                'secret': settings.TURNSTILE_SECRET_KEY,
-                'response': token,
-                'remoteip': remote_ip,
-            },
-            timeout=5
+        description = (
+            f"Learn about {program_name} exchange program at StudentAbroad. "
+            "Find details about requirements, deadlines, and application process."
         )
-        result = response.json()
-        return result.get('success', False)
-    except Exception as e:
-        logger.error(f"Turnstile verification error: {e}")
-        # При помилці зв'язку з Cloudflare — пропускаємо (щоб не блокувати реальних юзерів)
-        return True
+    return render(request, "programs-read-more.html", {
+        "program": program,
+        "useful_links": program.get_useful_links_combined(),
+        "meta_title": f"{program_name} | StudentAbroad",
+        "meta_description": description,
+        "og_type": "article",
+        "breadcrumbs": [
+            {"name": "Home", "url": reverse("index")},
+            {"name": "Programs", "url": reverse("program-list")},
+            {"name": program_name, "url": program.get_absolute_url()},
+        ],
+    })
 
 
-def _is_rate_limited(request, limit=5, period=3600):
-    """Перевіряє чи не перевищено ліміт відправок (5 за годину з одного IP)."""
-    ip = _get_client_ip(request)
-    cache_key = f'share_form_rate:{ip}'
-    
-    submissions = cache.get(cache_key, 0)
-    if submissions >= limit:
-        return True
-    
-    cache.set(cache_key, submissions + 1, period)
-    return False
+def _country_codes_matching(query):
+    """Country codes whose English or Ukrainian name contains the query."""
+    query = query.casefold()
+    codes = set()
+    for lang in ("en", "uk"):
+        with translation.override(lang):
+            codes.update(code for code, name in all_countries if query in str(name).casefold())
+    return codes
 
 
-def _sanitize_input(text):
-    """Видаляє HTML-теги з тексту для захисту від XSS."""
-    if not isinstance(text, str):
-        return ''
-    return re.sub(r'<[^>]+>', '', text).strip()
+def search_page(request):
+    """Server-side program search (replaces client-side HTML scraping)."""
+    query = " ".join(request.GET.get("q", "").split())[:100]
+    programs = []
+    if query:
+        condition = (
+            Q(name_uk__icontains=query) | Q(name_en__icontains=query)
+            | Q(faculty_uk__icontains=query) | Q(faculty_en__icontains=query)
+            | Q(description_uk__icontains=query) | Q(description_en__icontains=query)
+            | Q(testimonial_uk__icontains=query) | Q(testimonial_en__icontains=query)
+            | Q(study_level__icontains=query)
+            | Q(university__name_uk__icontains=query) | Q(university__name_en__icontains=query)
+            | Q(home_university__name_uk__icontains=query)
+            | Q(home_university__name_en__icontains=query)
+            | Q(university__location_uk__icontains=query)
+            | Q(university__location_en__icontains=query)
+        )
+        if len(query) >= 3:
+            codes = _country_codes_matching(query)
+            if codes:
+                condition |= Q(university__country__in=codes) | Q(home_university__country__in=codes)
+        programs = list(
+            Program.objects.filter(is_approved=True)
+            .filter(condition)
+            .select_related(*_PROGRAM_RELATED)
+            .distinct()
+            .order_by("-created_at")[:100]
+        )
+    return render(request, "search.html", {
+        "query": query,
+        "programs": programs,
+        "meta_title": f"Search: {query} | StudentAbroad" if query else "Search | StudentAbroad",
+        "meta_description": "Search study abroad programs shared by Ukrainian students.",
+        "noindex": True,
+    })
 
 
-# Максимальні довжини полів (відповідно до моделі Program)
-_FIELD_MAX_LENGTHS = {
-    'program_name': 200,
-    'inviting_uni_text': 255,
-    'inviting_uni_details': 2000,
-    'home_uni_text': 255,
-    'home_uni_details': 2000,
-    'faculty': 100,
-    'feedback': 5000,
-    'user_name': 100,
+# ============================================================
+# ФОРМА "SHARE MY PROGRAM"
+# ============================================================
+_FIELD_LIMITS = {
+    # поле форми: (максимальна довжина, назва українською, назва англійською)
+    "program_name": (200, "Назва програми", "Program name"),
+    "inviting_uni_text": (200, "Університет прийому", "Inviting university"),
+    "inviting_uni_details": (2000, "Деталі університету прийому", "Inviting university details"),
+    "home_uni_text": (200, "Домашній університет", "Home university"),
+    "home_uni_details": (2000, "Деталі домашнього університету", "Home university details"),
+    "faculty": (100, "Факультет", "Faculty"),
+    "faculty_details": (2000, "Деталі факультету", "Faculty details"),
+    "level": (50, "Рівень навчання", "Study level"),
+    "level_details": (2000, "Деталі рівня навчання", "Study level details"),
+    "feedback": (5000, "Відгук", "Feedback"),
+    "user_name": (100, "Ім'я", "Name"),
+}
+
+_STUDY_LEVEL_MAP = {
+    "Bachelor": "Bachelor", "Бакалавр": "Bachelor",
+    "Master": "Master", "Магістр": "Master",
+    "PhD": "PhD", "PhD / Аспірантура": "PhD",
+    "Other": "Other", "Інше": "Other",
 }
 
 
-def _validate_field_lengths(data):
-    """Перевіряє чи не перевищено максимальну довжину полів."""
-    for field, max_len in _FIELD_MAX_LENGTHS.items():
-        value = data.get(field, '')
-        if isinstance(value, str) and len(value) > max_len:
-            return False, f'Поле занадто довге (максимум {max_len} символів)'
-    return True, ''
+def _error(message_uk, message_en, status=400, field=None):
+    payload = {"status": "error", "message": f"{message_uk}\n{message_en}"}
+    if field:
+        payload["field"] = field
+    return JsonResponse(payload, status=status)
 
 
-# ============================================================
-# SHARE PROGRAM VIEW (з 4-рівневим захистом)
-# ============================================================
+def _fake_success():
+    """Bots get the same answer as people, so they cannot tune their attempts."""
+    return JsonResponse({"status": "success", "message": "Program added successfully"})
 
+
+@never_cache
+@require_http_methods(["GET", "POST"])
 def share_program_page(request):
     if request.method == "POST":
-        # Верхньорівневий try/except — щоб будь-яка необроблена помилка
-        # повертала JSON, а не HTML-сторінку Django "Server Error (500)"
         try:
             return _handle_share_program_post(request)
-        except Exception as e:
-            logger.error(f"Unhandled error in share_program_page: {e}", exc_info=True)
-            return JsonResponse({
-                'status': 'error',
-                'message': 'Внутрішня помилка сервера. Спробуйте пізніше.'
-            }, status=500)
+        except Exception:  # noqa: BLE001 - always answer the form with JSON
+            logger.exception("Unhandled error in share_program_page")
+            return _error(
+                "Внутрішня помилка сервера. Спробуйте пізніше.",
+                "Internal server error. Please try again later.",
+                status=500,
+            )
 
-    # GET — показати форму
-    universities = University.objects.filter(is_approved=True).order_by('name_uk')
-    context = {
-        'universities': universities,
-        'turnstile_site_key': settings.TURNSTILE_SITE_KEY,
-    }
-    return render(request, 'share-my-program.html', context)
+    universities = University.objects.filter(is_approved=True).order_by("name_uk")
+    return render(request, "share-my-program.html", {
+        "universities": universities,
+        "form_token": protection.issue_form_token(),
+        "field_limits": {name: limit for name, (limit, _, _) in _FIELD_LIMITS.items()},
+        "meta_title": "Share Your Study Abroad Program | StudentAbroad",
+        "meta_description": (
+            "Studied abroad? Share your exchange program and help other Ukrainian students "
+            "choose theirs."
+        ),
+    })
+
+
+def _resolve_university(raw_id):
+    """Return (university, error_response). raw_id is '', 'any' or a numeric id."""
+    if raw_id in (None, ""):
+        return None, None
+    raw_id = str(raw_id).strip()
+    if raw_id == "any":
+        return None, None
+    if not raw_id.isdigit():
+        return None, _error("Університет не знайдено. Оберіть його зі списку ще раз.",
+                            "University not found. Please select it from the list again.")
+    university = University.objects.filter(pk=int(raw_id), is_approved=True).first()
+    if university is None:
+        return None, _error("Університет не знайдено. Оберіть його зі списку ще раз.",
+                            "University not found. Please select it from the list again.")
+    return university, None
+
+
+def _university_details(raw_id, text, details):
+    if str(raw_id or "").strip() == "any":
+        return "ОБРАНО: Будь-який університет / Any University.\n" + details
+    if raw_id:
+        return details
+    parts = []
+    if text:
+        parts.append(f"НОВА НАЗВА: {text}")
+    if details:
+        parts.append(f"ДЕТАЛІ: {details}")
+    return "\n\n".join(parts)
 
 
 def _handle_share_program_post(request):
-    """Обробка POST-запиту форми Share My Program (виділено для надійного error handling)."""
-    client_ip = _get_client_ip(request)
-    
-    try:
-        data = json.loads(request.body)
-    except (json.JSONDecodeError, ValueError):
-        return JsonResponse({'status': 'error', 'message': 'Невірний формат даних.'}, status=400)
-    
-    # ── РІВЕНЬ 1: Cloudflare Turnstile ──
-    turnstile_token = data.get('cf_turnstile_token', '')
-    if not _verify_turnstile(turnstile_token, client_ip):
-        logger.warning(f"Turnstile verification failed from IP: {client_ip}")
-        return JsonResponse({
-            'status': 'error',
-            'message': 'Перевірка безпеки не пройдена. Оновіть сторінку та спробуйте ще раз.'
-        }, status=403)
-    
-    # ── РІВЕНЬ 2a: Honeypot ──
-    # Якщо приховане поле "website" заповнене — це бот
-    if data.get('website', ''):
-        logger.warning(f"Honeypot triggered from IP: {client_ip}")
-        # Повертаємо "успіх" щоб бот думав що все ок
-        return JsonResponse({'status': 'success', 'message': 'Program added successfully'})
-    
-    # ── РІВЕНЬ 2b: Time-based check ──
-    # Людина не може заповнити 8+ полів за 5 секунд
-    form_loaded_at = data.get('form_loaded_at', 0)
-    try:
-        elapsed = (time.time() * 1000 - int(form_loaded_at)) / 1000  # секунди
-        if 0 < elapsed < 5:
-            logger.warning(f"Too fast submission ({elapsed:.1f}s) from IP: {client_ip}")
-            return JsonResponse({'status': 'success', 'message': 'Program added successfully'})
-    except (ValueError, TypeError):
-        pass  # Якщо timestamp некоректний — пропускаємо перевірку
-    
-    # ── РІВЕНЬ 3: Серверна валідація ──
-    is_valid, error_msg = _validate_field_lengths(data)
-    if not is_valid:
-        return JsonResponse({'status': 'error', 'message': error_msg}, status=400)
-    
-    # ── РІВЕНЬ 4: Rate Limiting ──
-    if _is_rate_limited(request, limit=5, period=3600):
-        logger.warning(f"Rate limit exceeded from IP: {client_ip}")
-        return JsonResponse({
-            'status': 'error',
-            'message': 'Ви відправили забагато заявок. Спробуйте через годину.'
-        }, status=429)
-    
-    # ── Все перевірки пройдені — зберігаємо програму ──
-    try:
-        program = Program()
-        program.name_uk = _sanitize_input(data.get('program_name', 'No Name'))
-        
-        # --- 1. Inviting University ---
-        inviting_id = data.get('inviting_uni_id')
-        inviting_text = _sanitize_input(data.get('inviting_uni_text', ''))
-        inviting_details = _sanitize_input(data.get('inviting_uni_details', ''))
-        
-        if inviting_id == 'any':
-            program.university = None
-            program.university_details = "ОБРАНО: Будь-який університет / Any University.\n" + inviting_details
-        elif inviting_id:
-            try:
-                program.university = University.objects.get(id=inviting_id)
-                program.university_details = inviting_details
-            except University.DoesNotExist:
-                pass
-        else:
-            info_parts = []
-            if inviting_text:
-                info_parts.append(f"НОВА НАЗВА: {inviting_text}")
-            if inviting_details:
-                info_parts.append(f"ДЕТАЛІ: {inviting_details}")
-            program.university_details = "\n\n".join(info_parts)
+    client_ip = get_client_ip(request)
 
-        # --- 2. Home University ---
-        home_id = data.get('home_uni_id')
-        home_text = _sanitize_input(data.get('home_uni_text', ''))
-        home_details = _sanitize_input(data.get('home_uni_details', ''))
-        
-        if home_id == 'any':
-            program.home_university = None
-            program.home_university_details = "ОБРАНО: Будь-який університет / Any University.\n" + home_details
-        elif home_id:
-            try:
-                program.home_university = University.objects.get(id=home_id)
-                program.home_university_details = home_details
-            except University.DoesNotExist:
-                pass
-        else:
-            info_parts = []
-            if home_text:
-                info_parts.append(f"НОВА НАЗВА: {home_text}")
-            if home_details:
-                info_parts.append(f"ДЕТАЛІ: {home_details}")
-            program.home_university_details = "\n\n".join(info_parts)
+    # 1. Загальний ліміт спроб з IP (захищає всі наступні перевірки, зокрема Turnstile)
+    if protection.hit_limit(f"share_attempts:{client_ip}", settings.SHARE_FORM_MAX_ATTEMPTS_PER_HOUR):
+        logger.warning("Share form: attempt limit exceeded from %s", client_ip)
+        return _error("Забагато спроб. Спробуйте через годину.",
+                      "Too many attempts. Please try again in an hour.", status=429)
 
-        # --- Інші поля ---
-        program.faculty_uk = _sanitize_input(data.get('faculty', 'Other'))
-        
-        # Мапінг рівня навчання
-        study_level_map = {
-            'Bachelor': 'Bachelor',
-            'Бакалавр': 'Bachelor',
-            'Master': 'Master',
-            'Магістр': 'Master',
-            'PhD': 'PhD',
-            'PhD / Аспірантура': 'PhD',
-            'Other': 'Other',
-            'Інше': 'Other'
-        }
-        raw_level = data.get('level', 'Other')
-        program.study_level = study_level_map.get(raw_level, 'Other')
-        
-        program.description_uk = _sanitize_input(data.get('feedback', ''))
-        program.submitted_by_name = _sanitize_input(data.get('user_name', ''))
+    try:
+        data = json.loads(request.body or b"{}")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _error("Невірний формат даних.", "Invalid data format.")
+    if not isinstance(data, dict):
+        return _error("Невірний формат даних.", "Invalid data format.")
 
-        # --- Збереження деталей факультету та рівня ---
-        program.faculty_details = _sanitize_input(data.get('faculty_details', ''))
-        program.level_details = _sanitize_input(data.get('level_details', ''))
-        
+    # 2. Honeypot: приховане поле заповнюють лише боти
+    if data.get("website"):
+        logger.warning("Share form: honeypot triggered from %s", client_ip)
+        return _fake_success()
+
+    # 3. Підписаний серверний час завантаження форми
+    token_state = protection.check_form_token(data.get("form_token"))
+    if token_state == "invalid":
+        return _error("Сторінка застаріла. Оновіть її та спробуйте ще раз.",
+                      "The page has expired. Please refresh it and try again.")
+    if token_state == "too_fast":
+        logger.warning("Share form: submitted too fast from %s", client_ip)
+        return _fake_success()
+
+    # 4. Валідація полів
+    fields = {}
+    for name, (limit, label_uk, label_en) in _FIELD_LIMITS.items():
+        value = data.get(name, "")
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            return _error(f"Поле «{label_uk}» заповнене некоректно.",
+                          f"The “{label_en}” field is invalid.", field=name)
+        value = protection.clean_text(value)
+        if len(value) > limit:
+            return _error(f"Поле «{label_uk}» задовге (максимум {limit} символів).",
+                          f"The “{label_en}” field is too long (max {limit} characters).", field=name)
+        fields[name] = value
+
+    inviting_id = data.get("inviting_uni_id")
+    home_id = data.get("home_uni_id")
+    required = [
+        ("program_name", bool(fields["program_name"])),
+        ("inviting_uni_text", bool(inviting_id or fields["inviting_uni_text"] or fields["inviting_uni_details"])),
+        ("faculty", bool(fields["faculty"] or fields["faculty_details"])),
+        ("level", bool(fields["level"] or fields["level_details"])),
+        ("feedback", bool(fields["feedback"])),
+    ]
+    for name, ok in required:
+        if not ok:
+            _, label_uk, label_en = _FIELD_LIMITS[name]
+            return _error(f"Заповніть поле «{label_uk}».", f"Please fill in “{label_en}”.", field=name)
+
+    inviting_university, error = _resolve_university(inviting_id)
+    if error:
+        return error
+    home_university, error = _resolve_university(home_id)
+    if error:
+        return error
+
+    # 5. Ліміт успішних заявок з IP
+    success_key = f"share_success:{client_ip}"
+    if protection.is_over_limit(success_key, settings.SHARE_FORM_MAX_SUBMISSIONS_PER_HOUR):
+        logger.warning("Share form: submission limit exceeded from %s", client_ip)
+        return _error("Ви відправили забагато заявок. Спробуйте через годину.",
+                      "You have sent too many submissions. Please try again in an hour.", status=429)
+
+    # 6. Cloudflare Turnstile — найдорожча перевірка, тому остання
+    if not protection.verify_turnstile(data.get("cf_turnstile_token"), client_ip):
+        logger.warning("Share form: Turnstile verification failed from %s", client_ip)
+        return _error("Перевірка безпеки не пройдена. Пройдіть перевірку ще раз і повторіть відправку.",
+                      "Security check failed. Please complete the check again and resubmit.",
+                      status=403, field="turnstile")
+
+    program = Program(
+        name_uk=fields["program_name"],
+        university=inviting_university,
+        university_details=_university_details(
+            inviting_id, fields["inviting_uni_text"], fields["inviting_uni_details"]),
+        home_university=home_university,
+        home_university_details=_university_details(
+            home_id, fields["home_uni_text"], fields["home_uni_details"]),
+        faculty_uk=fields["faculty"] or "Other",
+        faculty_details=fields["faculty_details"],
+        study_level=_STUDY_LEVEL_MAP.get(fields["level"], "Other"),
+        level_details=fields["level_details"],
+        description_uk=fields["feedback"],
+        submitted_by_name=fields["user_name"],
+        is_approved=False,
+    )
+    with transaction.atomic():
         program.save()
-        logger.info(f"New program submitted: '{program.name_uk}' from IP: {client_ip}")
-        return JsonResponse({'status': 'success', 'message': 'Program added successfully'})
-        
-    except Exception as e:
-        logger.error(f"Error adding program: {e}", exc_info=True)
-        return JsonResponse({'status': 'error', 'message': 'Помилка при збереженні програми. Спробуйте ще раз.'}, status=400)
+    protection.hit_limit(success_key, settings.SHARE_FORM_MAX_SUBMISSIONS_PER_HOUR)
+    logger.info("Share form: new program #%s submitted from %s", program.pk, client_ip)
+    return JsonResponse({"status": "success", "message": "Program added successfully"})

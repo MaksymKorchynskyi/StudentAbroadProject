@@ -1,0 +1,8 @@
+<nav class="{{ nav_class }}" aria-label="{% if nav_class == 'footer__nav' %}Footer navigation{% else %}Main navigation{% endif %}">
+  <ul class="{{ list_class }}">
+    <li><a class="{{ link_class }}" href="{% if about_href %}{{ about_href }}{% else %}{% url 'index' %}{% endif %}" data-en="ABOUT US" data-ua="ПРО НАС">ABOUT US</a></li>
+    <li><a class="{{ link_class }}" href="{% url 'uni-list' %}" data-en="UNI LIST" data-ua="СПИСОК ВНЗ">UNI LIST</a></li>
+    <li><a class="{{ link_class }}" href="{% url 'program-list' %}" data-en="PROGRAM LIST" data-ua="ПРОГРАМИ">PROGRAM LIST</a></li>
+    <li><a class="{{ link_class }}" href="{% url 'faq' %}" data-en="FAQ" data-ua="FAQ">FAQ</a></li>
+  </ul>
+</nav>

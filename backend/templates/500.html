@@ -1,0 +1,23 @@
+{% load static %}<!DOCTYPE html>
+{# Rendered without a request context and possibly without the database: keep it self-contained. #}
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Something went wrong | StudentAbroad</title>
+  <link rel="icon" href="{% static 'project/img/ui/favicon.ico' %}" sizes="any">
+  <link rel="stylesheet" href="{% static 'project/css/style.css' %}">
+</head>
+<body>
+  <main>
+    <section class="search">
+      <div class="container">
+        <h1 class="search-results__title">Something went wrong · Щось пішло не так</h1>
+        <p class="search-results__message">Please try again in a few minutes. · Спробуй, будь ласка, за кілька хвилин.</p>
+        <a href="/" class="btn search-results__back-btn">StudentAbroad</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

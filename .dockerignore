@@ -1,17 +1,37 @@
+# Only what the images need goes into the build context.
+.git/
+.github/
+.gitignore
+.dockerignore
+**/.DS_Store
+**/__pycache__/
+**/*.py[cod]
 venv/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
 env/
+.venv/
+
+# Secrets and local data never go into an image
 .env
+.env.*
+backend/.env
+*.dump
+*.sql
+*.sql.gz
+backups/
+certbot/
+
+# Generated at runtime / mounted as volumes
+backend/staticfiles/
+backend/media/
+backend/cache/
+backend/logs/
 db.sqlite3
 *.log
-.git/
-.gitignore
+
+# Docs and tooling
 README.md
-audit_and_strategy.md
-implementation_plan.md
-task.md
-deployment/
+Makefile
+docker-compose*.yml
+init-letsencrypt.sh
+deployment/*
+!deployment/docker/
