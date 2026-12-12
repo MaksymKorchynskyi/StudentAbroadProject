@@ -1,44 +1,141 @@
-name: Deploy to Production (Docker)
+name: CI and deploy
 
 on:
   push:
-    branches:
-      - production
+    branches: [production, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: studentabroad_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DEBUG: "False"
+      SECRET_KEY: ci-only-secret-key-not-used-anywhere-else-0123456789abcdefghijkl
+      ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      SITE_URL: https://studentabroad.org.ua
+      ADMIN_URL: ci-admin/
+      DATABASE_HOST: localhost
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: studentabroad_db
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: postgres
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      CACHE_DIR: /tmp/django-cache
+    defaults:
+      run:
+        working-directory: backend
     steps:
-      - name: Deploy to VPS via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r ../requirements.txt
+
+      - name: System checks (production settings)
+        run: python manage.py check --deploy --fail-level WARNING
+
+      - name: No missing migrations
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Tests
+        run: python manage.py test --noinput --parallel 1
+
+      - name: collectstatic builds the manifest
+        run: python manage.py collectstatic --noinput -v 0
+
+      - name: Shell scripts
+        working-directory: .
+        run: |
+          bash -n deployment/scripts/*.sh deployment/docker/entrypoint.sh init-letsencrypt.sh
+          shellcheck -S warning deployment/scripts/*.sh deployment/docker/entrypoint.sh init-letsencrypt.sh
+
+      - name: nginx configuration
+        working-directory: .
+        run: |
+          docker build -q -t studentabroad-nginx:ci deployment/nginx
+          mkdir -p /tmp/le/live/studentabroad.org.ua
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=localhost \
+            -keyout /tmp/le/live/studentabroad.org.ua/privkey.pem \
+            -out /tmp/le/live/studentabroad.org.ua/fullchain.pem
+          docker run --rm -v /tmp/le:/etc/letsencrypt:ro studentabroad-nginx:ci nginx -t
+
+      - name: Application image builds
+        working-directory: .
+        run: docker build -q -f backend/Dockerfile -t studentabroad-web:ci .
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Never run two deploys at once, and never cancel one halfway.
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to the VPS
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Optional: the server's host key fingerprint (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256)
+          fingerprint: ${{ secrets.SSH_HOST_FINGERPRINT }}
+          command_timeout: 30m
           script: |
+            set -e
             cd ~/app/StudentAbroadProject
-            git pull origin production
-            
-            # Визначаємо команду Docker Compose (V1 або V2)
-            if command -v docker-compose &> /dev/null; then
-              DC="docker-compose"
-            else
-              DC="docker compose"
+            PREV_COMMIT="$(git rev-parse HEAD)"
+            # The compose file the running containers use, for an automatic rollback.
+            mkdir -p .deploy
+            cp docker-compose.prod.yml .deploy/pre-deploy-compose.yml
+            git fetch --quiet origin production
+            # A half-finished merge from an old "git pull" must not block the update.
+            git merge --abort >/dev/null 2>&1 || true
+            # Hand edits to tracked files on the server are kept in "git stash"
+            # (see "git stash list") instead of blocking the deploy.
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo "Local edits on the server, saved with git stash:"
+              git status --short --untracked-files=no
+              git -c user.name=deploy -c user.email=deploy@localhost \
+                stash push --quiet -m "auto-stash before deploy $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             fi
-            
-            # Перезбираємо образи на випадок змін у requirements.txt або Dockerfile
-            $DC -f docker-compose.prod.yml build
-            
-            # Запускаємо міграції бази даних
-            $DC -f docker-compose.prod.yml run --rm web python manage.py migrate
-            
-            # Збираємо статику
-            $DC -f docker-compose.prod.yml run --rm web python manage.py collectstatic --noinput
-            
-            # Запускаємо/Перезапускаємо контейнери (без даунтайму)
-            $DC -f docker-compose.prod.yml up -d
-            
-            # Перезавантажуємо Nginx для застосування нових конфігів
-            $DC -f docker-compose.prod.yml exec -T nginx nginx -s reload
-            
-            echo "Deploy successful!"
+            # An untracked file at a path the new version adds would stop the checkout:
+            # move it to .deploy/ instead. Other untracked files (.env, certbot/,
+            # backups) are never touched.
+            git -c core.quotepath=off ls-files --others | LC_ALL=C sort > .deploy/untracked.txt
+            git -c core.quotepath=off ls-tree -r --name-only origin/production | LC_ALL=C sort > .deploy/incoming.txt
+            LC_ALL=C comm -12 .deploy/untracked.txt .deploy/incoming.txt > .deploy/collisions.txt
+            if [ -s .deploy/collisions.txt ]; then
+              aside=".deploy/moved-aside-$(date -u +%Y%m%dT%H%M%SZ)"
+              echo "Untracked files replaced by the new version, moved to $aside:"
+              cat .deploy/collisions.txt
+              while IFS= read -r f; do
+                mkdir -p "$aside/$(dirname "$f")"
+                mv "$f" "$aside/$f"
+              done < .deploy/collisions.txt
+            fi
+            git checkout --quiet -B production origin/production
+            PREV_COMMIT="$PREV_COMMIT" bash deployment/scripts/deploy.sh

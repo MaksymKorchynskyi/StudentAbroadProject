@@ -1,34 +1,37 @@
-# Базовий образ Python (використовуємо slim для меншого розміру)
+# ============================================================
+# StudentAbroad — Django application image
+# ============================================================
+# Build context: repository root (see docker-compose*.yml).
 FROM python:3.12-slim
 
-# Налаштування змінних оточення
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Встановлення робочої директорії
+# Unprivileged user the application runs as. The entrypoint starts as root
+# only to fix ownership of the mounted volumes (older deploys wrote them as
+# root) and then drops privileges with setpriv (part of util-linux).
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home \
+       --shell /usr/sbin/nologin app
+
 WORKDIR /app
 
-# Встановлення системних залежностей для PostgreSQL та інших пакетів
-RUN apt-get update && apt-get install -y \
-    gcc \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-# Копіювання файлу залежностей (використовуємо контекст збірки з кореня проєкту)
+# psycopg2-binary ships its own libpq, so no compiler or -dev packages are needed.
 COPY requirements.txt /app/
+RUN pip install -r requirements.txt
 
-# Встановлення Python залежностей
-RUN pip install --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
-
-# Копіювання коду проєкту
 COPY backend /app/backend
+COPY deployment/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
-# Налаштування робочої директорії на рівень, де знаходиться manage.py
 WORKDIR /app/backend
 
-# Створити директорії для кешу та логів (потрібні на production)
-RUN mkdir -p /app/backend/cache /app/backend/logs
+RUN chmod 0755 /usr/local/bin/entrypoint.sh \
+    && mkdir -p /app/backend/staticfiles /app/backend/media /app/backend/cache \
+    && chown app:app /app/backend/staticfiles /app/backend/media /app/backend/cache
 
-# Команда за замовчуванням (буде перевизначена в docker-compose для продакшену)
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "config.wsgi:application"]
+EXPOSE 8000
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["gunicorn", "--config", "gunicorn.conf.py", "config.wsgi:application"]

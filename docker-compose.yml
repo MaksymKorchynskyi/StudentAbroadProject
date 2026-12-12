@@ -1,3 +1,4 @@
+# Local development: docker compose up  ->  http://localhost:8000
 services:
   db:
     image: postgres:15-alpine
@@ -9,30 +10,52 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: localpassword
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d studentabroad_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   web:
     build:
       context: .
       dockerfile: backend/Dockerfile
     container_name: studentabroad_web_local
-    command: sh -c "pip install -r /app/backend/requirements-dev.txt && python manage.py runserver 0.0.0.0:8000"
+    # Runs as root with the source code bind-mounted (the production
+    # entrypoint would change file ownership in ./backend).
+    entrypoint: []
+    command: sh -c "pip install -q -r /app/backend/requirements-dev.txt && python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./backend:/app/backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
-      - DEBUG=True
-      - SECRET_KEY=django-insecure-local-dev-key
-      - DATABASE_HOST=db
-      - DATABASE_PORT=5432
-      - DATABASE_NAME=studentabroad_db
-      - DATABASE_USER=postgres
-      - DATABASE_PASSWORD=localpassword
+      DEBUG: "True"
+      SECRET_KEY: django-insecure-local-dev-key-0123456789abcdefghijklmnopqrstuvwxyz
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: studentabroad_db
+      DATABASE_USER: postgres
+      DATABASE_PASSWORD: localpassword
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      CSRF_TRUSTED_ORIGINS: http://localhost:8000,http://127.0.0.1:8000
+      SITE_URL: http://localhost:8000
+      ADMIN_URL: admin/
+      SECURE_SSL_REDIRECT: "False"
+      # Never use the production R2 bucket from a laptop: uploads go to ./backend/media.
+      AWS_ACCESS_KEY_ID: ""
+      AWS_SECRET_ACCESS_KEY: ""
+      # Cloudflare test keys: the widget always passes locally.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      # Allows `make test-data` (it deletes all content in THIS local database).
+      ALLOW_DESTRUCTIVE_TEST_DATA: "1"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
 volumes:
   postgres_data_local:
