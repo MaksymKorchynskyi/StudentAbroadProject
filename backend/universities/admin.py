@@ -67,8 +67,9 @@ class UniversityAdmin(ModelAdmin):
         return obj.is_approved, "Опубліковано" if obj.is_approved else "Чернетка"
 
     def logo_preview(self, obj):
-        if obj.logo:
-            return format_html('<img src="{}" style="max-height: 60px; border-radius: 4px;"/>', obj.logo.url)
+        # The small card copy when there is one: the list shows every university.
+        if obj.logo and obj.card_image_url:
+            return format_html('<img src="{}" style="max-height: 60px; border-radius: 4px;"/>', obj.card_image_url)
         return "—"
     logo_preview.short_description = "Перегляд логотипу"
 

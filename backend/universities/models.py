@@ -5,7 +5,8 @@ from django.utils.text import slugify
 from django_countries.fields import CountryField
 from django.utils import translation
 
-from .images import downscale_if_needed, validate_image_extension, validate_image_size
+from .images import (card_thumbnail_name, downscale_if_needed, make_card_thumbnail,
+                     validate_image_extension, validate_image_size)
 
 class University(models.Model):
     name_uk = models.CharField(max_length=200, verbose_name="Назва (українською)")
@@ -59,7 +60,18 @@ class University(models.Model):
         help_text="JPG, PNG або WebP, до 15 МБ. Великі зображення автоматично зменшуються до 800 px.",
         validators=[validate_image_extension, validate_image_size]
     )
-    
+    # Small WebP copy of the logo for the list cards (made automatically; the
+    # logo itself is never changed). db_default keeps older code able to insert.
+    logo_thumb = models.ImageField(
+        upload_to='university_logos/thumbs/',
+        max_length=255,
+        blank=True,
+        default="",
+        db_default="",
+        editable=False,
+        verbose_name="Мініатюра логотипу для карток",
+    )
+
     background_image = models.ImageField(
         upload_to='university_backgrounds/',
         blank=True,
@@ -79,8 +91,18 @@ class University(models.Model):
 
     def save(self, *args, **kwargs):
         """Auto-generate slug from name if not provided; shrink new oversized images."""
+        # A new logo upload also gets a small card copy, made from the upload
+        # itself (photos already in storage get theirs from make_card_thumbnails).
+        new_logo = bool(self.logo) and not getattr(self.logo, "_committed", True)
+        thumbnail = make_card_thumbnail(self.logo) if new_logo else None
         downscale_if_needed(self.logo, 800)
         downscale_if_needed(self.background_image, 2400)
+        if not self.logo:
+            self.logo_thumb = ""
+        elif new_logo:
+            self.logo_thumb = ""
+            if thumbnail is not None:
+                self.logo_thumb.save(card_thumbnail_name(self.logo.name), thumbnail, save=False)
         if not self.slug:
             # Use English name if available, otherwise Ukrainian
             base_name = self.name_en if self.name_en else self.name_uk
@@ -102,6 +124,17 @@ class University(models.Model):
     def get_absolute_url(self):
         """Returns canonical URL for SEO sitemaps"""
         return reverse('university-detail', kwargs={'slug': self.slug})
+
+    @property
+    def card_image_url(self):
+        """Photo for list cards: the small copy if there is one, else the logo itself."""
+        for image in (self.logo_thumb, self.logo):
+            if image:
+                try:
+                    return image.url
+                except Exception:  # noqa: BLE001 - a broken file name must not break the page
+                    continue
+        return ""
 
     @property
     def country_uk(self):

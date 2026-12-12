@@ -116,3 +116,52 @@ textarea:focus-visible,
     overflow-wrap: anywhere;
   }
 }
+
+/* University cards: "Read more" stays at the same place on every card. It used
+   to sit under the text, so a name on two lines pushed it further down. Now it
+   is pinned to the card border exactly where it sits on one-line cards, and
+   the card grows with its text instead of letting it overflow. */
+@media (min-width: 768px) {
+  .university-card {
+    height: auto;
+    min-height: 196px;
+    padding: 0;
+  }
+
+  .university-info {
+    height: auto;
+    min-height: 194px; /* + the card's 2px border = the 196px card as before */
+    justify-content: flex-start;
+  }
+
+  .university-card .read-more-btn,
+  .university-card .read-more-btn:last-child {
+    position: absolute;
+    top: auto;
+    left: auto;
+    right: 96px;
+    bottom: -21px; /* 20px below the border, as on one-line cards so far */
+    margin: 0;
+    transform: none;
+  }
+
+  .university-card .read-more-btn:hover {
+    transform: scale(1.05);
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1199px) {
+  .university-card .read-more-btn,
+  .university-card .read-more-btn:last-child {
+    /* as before, but never past the card's right edge on narrow tablets */
+    left: min(540px, calc(100% - 249px));
+    right: auto;
+    bottom: -36px;
+  }
+
+  /* Here the button is close to the text: keep the last line above it (cards
+     with one-line names keep their height, longer ones grow a little). */
+  .university-info {
+    padding-bottom: 44px;
+  }
+}

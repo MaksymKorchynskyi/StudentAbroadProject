@@ -203,3 +203,110 @@ class ImageDownscaleTests(TestCase):
         with self.assertLogs("universities", level="ERROR"):
             uni = make_university(logo=SimpleUploadedFile("broken.jpg", b"not really an image"))
         self.assertTrue(University.objects.filter(pk=uni.pk).exists())
+
+
+class CardThumbnailTests(TestCase):
+    """University cards load a small WebP copy instead of the multi-megabyte photo."""
+
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(
+            MEDIA_ROOT=self.media,
+            CACHES=LOCMEM,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        )
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+
+    def stored_photo(self, name, size):
+        from django.core.files.storage import default_storage
+
+        buffer = io.BytesIO()
+        Image.new("RGB", size, (20, 120, 200)).save(buffer, format="JPEG", quality=95)
+        return default_storage.save(name, io.BytesIO(buffer.getvalue()))
+
+    def test_new_logo_gets_a_small_webp_copy(self):
+        uni = make_university(logo=image_file("campus.jpg", (4000, 3000)))
+        uni.refresh_from_db()
+        self.assertTrue(uni.logo_thumb.name.startswith("university_logos/thumbs/campus"))
+        with Image.open(uni.logo_thumb.path) as thumb:
+            self.assertEqual(thumb.format, "WEBP")
+            self.assertEqual(thumb.size, (480, 360))  # still covers the 480x316 HiDPI card
+        self.assertLess(uni.logo_thumb.size, 60 * 1024)
+        self.assertEqual(uni.card_image_url, uni.logo_thumb.url)
+        with Image.open(uni.logo.path) as logo:  # the logo itself is handled as before
+            self.assertEqual(max(logo.size), 800)
+
+    def test_small_logo_is_not_upscaled(self):
+        uni = make_university(logo=image_file("small.png", (300, 200), "PNG"))
+        with Image.open(uni.logo_thumb.path) as thumb:
+            self.assertEqual(thumb.size, (300, 200))
+
+    def test_saving_a_record_with_a_stored_photo_does_not_touch_storage(self):
+        uni = make_university(logo="university_logos/already-on-r2.jpg")
+        with mock.patch("django.core.files.storage.FileSystemStorage.open") as opened, \
+                mock.patch("django.core.files.storage.FileSystemStorage.save") as saved:
+            uni.description_en = "Fixed a typo."
+            uni.save()
+        opened.assert_not_called()
+        saved.assert_not_called()
+        self.assertEqual(uni.logo_thumb.name, "")
+        self.assertTrue(uni.card_image_url.endswith("university_logos/already-on-r2.jpg"))
+
+    def test_new_upload_replaces_the_copy_and_clearing_the_logo_clears_it(self):
+        uni = make_university(logo=image_file("first.jpg", (1200, 900)))
+        first = uni.logo_thumb.name
+        uni.logo = image_file("second.jpg", (1200, 900))
+        uni.save()
+        self.assertNotEqual(uni.logo_thumb.name, first)
+        self.assertIn("second", uni.logo_thumb.name)
+        uni.logo = None
+        uni.save()
+        uni.refresh_from_db()
+        self.assertEqual(uni.logo_thumb.name, "")
+        self.assertEqual(uni.card_image_url, "")
+
+    def test_command_makes_copies_for_existing_photos_without_changing_them(self):
+        import hashlib
+        from django.core.management import call_command
+
+        name = self.stored_photo("university_logos/old-7mb-photo.jpg", (3000, 2000))
+        with open(f"{self.media}/{name}", "rb") as f:
+            before = hashlib.sha256(f.read()).hexdigest()
+        uni = make_university(logo=name)
+        broken = make_university(name_en="Broken", name_uk="Зламане",
+                                 logo=self.stored_photo("university_logos/not-an-image.jpg", (10, 10)))
+        with open(f"{self.media}/{broken.logo.name}", "wb") as f:
+            f.write(b"not an image any more")
+        changed_at = University.objects.get(pk=uni.pk).updated_at
+
+        out = io.StringIO()
+        with self.assertLogs("universities", level="WARNING") as logs:
+            call_command("make_card_thumbnails", stdout=out)
+        self.assertIn("1 created, 1 skipped", out.getvalue())
+        self.assertTrue(any("not-an-image" in line and "Traceback" not in line for line in logs.output))
+        uni.refresh_from_db()
+        self.assertEqual(uni.logo.name, name)
+        with open(f"{self.media}/{name}", "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), before)
+        self.assertEqual(uni.updated_at, changed_at)
+        with Image.open(uni.logo_thumb.path) as thumb:
+            self.assertEqual((thumb.format, thumb.size), ("WEBP", (480, 320)))
+        self.assertEqual(University.objects.get(pk=broken.pk).logo_thumb.name, "")
+
+        out = io.StringIO()
+        with self.assertLogs("universities", level="WARNING"):  # the broken one is tried again
+            call_command("make_card_thumbnails", stdout=out)
+        self.assertIn("0 created, 1 skipped", out.getvalue())
+
+    def test_list_page_uses_the_copy_when_there_is_one(self):
+        with_copy = make_university(name_en="With copy", logo=image_file("a.jpg", (1000, 800)))
+        make_university(name_en="Old photo", name_uk="Старе фото", logo="university_logos/old.jpg")
+        body = self.client.get("/uni-list.html").content.decode()
+        self.assertIn(with_copy.logo_thumb.url, body)
+        self.assertIn("/media/university_logos/old.jpg", body)
+        self.assertNotIn(with_copy.logo.url + '"', body)
