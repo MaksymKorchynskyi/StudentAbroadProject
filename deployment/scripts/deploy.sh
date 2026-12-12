@@ -435,4 +435,14 @@ for repo in studentabroad-web studentabroad-nginx; do
 done
 docker image prune -f >/dev/null 2>&1 || true
 
+# Small card copies of university photos that do not have one yet (photos
+# uploaded before thumbnails existed). Only adds files; the photos themselves
+# are not changed. Must not fail the deploy: the cards show the originals until then.
+log "Creating missing card thumbnails ..."
+thumb_cmd=(docker exec "$WEB_CONTAINER" python manage.py make_card_thumbnails)
+if command -v timeout >/dev/null 2>&1; then
+    thumb_cmd=(timeout 900 "${thumb_cmd[@]}")
+fi
+"${thumb_cmd[@]}" || warn "Card thumbnails were not created this time; the cards show the original photos (retried on the next deploy)"
+
 log "Deploy of $NEW_TAG finished successfully."

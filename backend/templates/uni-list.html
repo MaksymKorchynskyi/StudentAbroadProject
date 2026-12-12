@@ -119,7 +119,7 @@
           {% for uni in universities %}
           <div class="university-card" data-country="{{ uni.country_en }}">
             <img class="university-card__img"
-              src="{% if uni.logo %}{{ uni.logo.url }}{% else %}{% static 'project/img/ui/university-placeholder.webp' %}{% endif %}"
+              src="{% with image=uni.card_image_url %}{% if image %}{{ image }}{% else %}{% static 'project/img/ui/university-placeholder.webp' %}{% endif %}{% endwith %}"
               alt="{{ uni.name_en|default:uni.name_uk }}" width="240" height="158" loading="lazy" decoding="async">
             <div class="university-info">
               <h2 data-en="{{ uni.name_en }}" data-ua="{{ uni.name_uk }}">
@@ -184,7 +184,7 @@
               {% for uni in universities %}
               <div class="university-card-m" data-country="{{ uni.country_en }}">
                 <img class="university-card-m__img"
-                  src="{% if uni.logo %}{{ uni.logo.url }}{% else %}{% static 'project/img/ui/university-placeholder.webp' %}{% endif %}"
+                  src="{% with image=uni.card_image_url %}{% if image %}{{ image }}{% else %}{% static 'project/img/ui/university-placeholder.webp' %}{% endif %}{% endwith %}"
                   alt="{{ uni.name_en|default:uni.name_uk }}" width="240" height="158" loading="lazy" decoding="async">
                 <div class="university-info-m">
                   <h2 data-en="{{ uni.name_en }}" data-ua="{{ uni.name_uk }}">
