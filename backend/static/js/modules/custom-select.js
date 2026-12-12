@@ -1,45 +1,8 @@
-export function initCustomSelects(options = {}) {
-  try {
-    // --- Hero scroll indicator ---
-    const scrollIndicator = document.querySelector(".scroll-indicator");
-    if (scrollIndicator) {
-      scrollIndicator.addEventListener("click", (e) => {
-        e.preventDefault();
-        const aboutSection = document.querySelector("#about-us-section");
-        if (aboutSection) {
-          aboutSection.scrollIntoView({ behavior: "smooth", block: "start" });
-        }
-      });
-    }
+// Search icon next to the dropdown filter; resolved from this module's URL
+// so it works with hashed static file names.
+const SEARCH_ICON_URL = new URL("../../project/img/ui/icon-search.webp", import.meta.url).href;
 
-    // --- Smooth anchor scroll ---
-    document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
-      anchor.addEventListener("click", (ev) => {
-        const href = anchor.getAttribute("href")?.trim();
-        ev.preventDefault();
-        if (!href || href === "#") {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-          return;
-        }
-        const target = document.querySelector(href);
-        if (target)
-          target.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
-
-    // --- Button touch effects ---
-    document.querySelectorAll(".btn").forEach((btn) => {
-      btn.addEventListener("touchstart", () => btn.classList.add("hover"), {
-        passive: true,
-      });
-      btn.addEventListener("touchend", () => btn.classList.remove("hover"), {
-        passive: true,
-      });
-    });
-  } catch (err) {
-    console.error("initCustomSelects (top) error:", err);
-  }
-
+export function initCustomSelects() {
   // --- Custom selects logic ---
   try {
     const wrappers = Array.from(
@@ -170,11 +133,14 @@ export function initCustomSelects(options = {}) {
         searchDiv.className = "custom-select-search";
         searchInput = document.createElement("input");
         searchInput.type = "text";
-        searchInput.placeholder = "Пошук...";
+        searchInput.placeholder = "Search...";
+        searchInput.dataset.en = "Search...";
+        searchInput.dataset.ua = "Пошук...";
+        searchInput.setAttribute("aria-label", "Search");
         searchInput.className = "custom-select-search-input";
         const searchIcon = document.createElement("img");
-        searchIcon.src = "./project/img/search.svg";
-        searchIcon.alt = "Search";
+        searchIcon.src = SEARCH_ICON_URL;
+        searchIcon.alt = "";
         searchIcon.className = "custom-select-search-icon";
         searchDiv.appendChild(searchInput);
         searchDiv.appendChild(searchIcon);
@@ -330,6 +296,11 @@ export function initCustomSelects(options = {}) {
 
       if (newFormInput) {
         newFormInput.addEventListener("keydown", (e) => {
+          // In a <textarea> (details of a new university, faculty, ...) Enter
+          // is a line break; only a one-line input commits the value.
+          if (e.key === "Enter" && newFormInput.tagName === "TEXTAREA") {
+            return;
+          }
           if (e.key === "Enter") {
             e.preventDefault();
             const value = newFormInput.value.trim();
@@ -389,6 +360,4 @@ export function initCustomSelects(options = {}) {
   } catch (err) {
     console.error("initCustomSelects (selects) error:", err);
   }
-
-
 }

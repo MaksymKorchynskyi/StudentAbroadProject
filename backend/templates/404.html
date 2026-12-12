@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block extra_head %}
+<meta name="robots" content="noindex">
+<style>
+  body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; }
+  main { flex: 1; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="search">
+  <div class="container">
+    <h1 class="search-results__title" data-en="Page not found" data-ua="Сторінку не знайдено">Page not found</h1>
+    <p class="search-results__message"
+      data-en="The page may have been moved or removed. Try the program list or the search."
+      data-ua="Можливо, сторінку перенесли або видалили. Спробуй список програм або пошук.">The page may have been moved or removed. Try the program list or the search.</p>
+    <a href="{% url 'program-list' %}" class="btn search-results__back-btn"
+      data-en="All programs" data-ua="Усі програми">All programs</a>
+  </div>
+</section>
+{% endblock %}

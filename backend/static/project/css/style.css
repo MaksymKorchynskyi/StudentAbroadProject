@@ -1,4 +1,11 @@
 @charset "UTF-8";
+/* Rubik, self-hosted (Latin + Cyrillic subset). Replaces Google Fonts.
+   Same weights as before (300/400/500): bold and italic stay browser-synthesized,
+   so the text looks exactly as it did with Google Fonts. */
+@font-face { font-family: "Rubik"; font-style: normal; font-weight: 300; font-display: swap; src: url("../../fonts/rubik-light.woff2") format("woff2"); }
+@font-face { font-family: "Rubik"; font-style: normal; font-weight: 400; font-display: swap; src: url("../../fonts/rubik-regular.woff2") format("woff2"); }
+@font-face { font-family: "Rubik"; font-style: normal; font-weight: 500; font-display: swap; src: url("../../fonts/rubik-medium.woff2") format("woff2"); }
+
 
 :root {
   --color-main-white: #ffffff;
@@ -5227,3 +5234,114 @@ select {
   }
 }
 
+/* ============================================================
+   Audit fixes (2026-12): rules for the refactored templates
+   ============================================================ */
+
+/* Header / footer search boxes are now <form role="search"> (they work
+   without JavaScript). Undo the generic "form" / "form input" styles that
+   are meant for the Share-my-program form. */
+form.search-box,
+form.footer__search-box {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+form.search-box .search-box__input,
+form.footer__search-box .search-box__input {
+  padding: revert;
+  border-radius: revert;
+}
+
+/* Contact icons are <img> now (were inline <svg>) */
+.icon-link img {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+}
+
+@media screen and (min-width: 480px) {
+  .icon-link img {
+    width: 60px;
+    height: 60px;
+  }
+}
+
+/* Server-rendered search results: also visible on phones */
+@media (max-width: 767px) {
+  .search-results .program-list {
+    display: flex;
+  }
+}
+
+.search-results {
+  padding: 40px 0 80px;
+}
+
+/* Keyboard focus is visible again (mouse clicks stay without outline) */
+a:focus-visible,
+button:focus-visible,
+[role=button]:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--color-main-yellow);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--color-main-blue);
+}
+
+/* Share form: error message */
+.form-error {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  max-width: 760px;
+  border: 1px solid #d93025;
+  border-radius: 10px;
+  background: #fdecea;
+  color: #8a1c13;
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+.form-error[hidden] {
+  display: none;
+}
+
+/* iOS Safari zooms into inputs smaller than 16px on focus (the page no
+   longer blocks zooming, for accessibility). Only affects iOS. */
+@supports (-webkit-touch-callout: none) {
+  input[type=text],
+  input[type=search],
+  input[type=email],
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* Hero scroll arrow: the image is rasterised at 3x for sharp screens, so it needs
+   an explicit size (the old inline SVG took 69px from its width attribute and the
+   legacy rule above sets width: 100% from 1024px). */
+@media screen and (min-width: 1024px) {
+  .scroll-indicator__img {
+    width: 69px;
+    height: 69px;
+  }
+}
+
+/* Share form: an open select list must not be wider than its field. Options do
+   not wrap (white-space: nowrap), so a long Ukrainian university name made the
+   list wider than a phone screen and the whole page scrolled sideways. On
+   desktop the list is 539px as before; on phones long names wrap. */
+.custom-select-wrapper .custom-select-dropdown.active {
+  max-width: min(539px, 100%);
+}
+
+@media screen and (max-width: 759.98px) {
+  .custom-select-dropdown .custom-select-option {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

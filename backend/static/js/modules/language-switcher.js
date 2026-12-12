@@ -1,125 +1,96 @@
+/**
+ * EN / UA switch. Every element with data-en + data-ua gets the text of the
+ * chosen language.
+ *
+ * Security: the text is written with textContent, never as HTML, because the
+ * attributes hold content typed by people (program names, feedback, ...).
+ * Only elements marked data-i18n-html (FAQ answers with line breaks, search
+ * highlights) get innerHTML; for those the server escapes the value twice.
+ */
+const STORAGE_KEY = "lang";
+const SUPPORTED = ["en", "ua"];
+let currentLang = "en";
+
+function storedLang() {
+  try {
+    const value = localStorage.getItem(STORAGE_KEY);
+    return SUPPORTED.includes(value) ? value : "en";
+  } catch {
+    return "en"; // storage blocked (private mode, strict settings)
+  }
+}
+
+export function getCurrentLang() {
+  return currentLang;
+}
+
+/** "uk\nen" server messages -> the line for the current language. */
+export function pickMessage(message) {
+  const lines = String(message || "").split("\n").filter(Boolean);
+  if (lines.length < 2) return lines[0] || "";
+  return currentLang === "ua" ? lines[0] : lines[lines.length - 1];
+}
+
+export function translateElement(el, lang = currentLang) {
+  if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
+  if (!el.hasAttribute("data-en") || !el.hasAttribute("data-ua")) return;
+  const translation = el.getAttribute(`data-${lang}`);
+  if (!translation) return;
+
+  if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+    el.placeholder = translation;
+  } else if (el.hasAttribute("data-i18n-html")) {
+    if (el.innerHTML !== translation) el.innerHTML = translation;
+  } else if (el.textContent !== translation) {
+    el.textContent = translation;
+  }
+}
+
+function translateTree(root, lang) {
+  if (root.nodeType !== Node.ELEMENT_NODE) return;
+  translateElement(root, lang);
+  root.querySelectorAll("[data-en][data-ua]").forEach((el) => translateElement(el, lang));
+}
+
+function applyLang(lang) {
+  currentLang = SUPPORTED.includes(lang) ? lang : "en";
+  document.documentElement.lang = currentLang === "ua" ? "uk" : "en";
+  translateTree(document.body, currentLang);
+
+  document.querySelectorAll(".js-switch-button").forEach((button) => {
+    const active = button.dataset.lang === currentLang;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+
+  try {
+    localStorage.setItem(STORAGE_KEY, currentLang);
+  } catch {
+    /* ignore */
+  }
+  document.dispatchEvent(new CustomEvent("languagechange", { detail: { lang: currentLang } }));
+}
+
 export function initLanguageSwitcher() {
-  const switchButtons = document.querySelectorAll(".js-switch-button");
-  const searchInputsSelector = ".search-box__input";
-
-  let currentLang = localStorage.getItem("lang") || "en";
-
-  function applyLangToElement(el, lang) {
-    if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
-    if (!el.hasAttribute(`data-en`) || !el.hasAttribute(`data-ua`)) return;
-
-    if (el.dataset._langApplied === lang) return;
-
-    const translation = el.getAttribute(`data-${lang}`);
-    if (!translation) return;
-    const htmlTags = [
-      "H1",
-      "H2",
-      "H3",
-      "H4",
-      "H5",
-      "P",
-      "A",
-      "BUTTON",
-      "LABEL",
-      "INPUT",
-      "TEXTAREA",
-      "SELECT",
-    ];
-
-    if (
-      htmlTags.includes(el.tagName) ||
-      el.classList.contains("about-us__title") ||
-      el.classList.contains("faq__answer-text")
-    ) {
-      el.innerHTML = translation;
-    } else {
-      el.textContent = translation;
-    }
-
-    el.dataset._langApplied = lang;
-  }
-
-  function applyLangToAll(lang) {
-    currentLang = lang;
-    document.querySelectorAll("[data-en][data-ua]").forEach((el) => {
-      applyLangToElement(el, lang);
-    });
-    document.querySelectorAll(searchInputsSelector).forEach((input) => {
-      const ph = input.getAttribute(`data-${lang}`);
-      if (ph) input.placeholder = ph;
-      input.dataset._langApplied = lang;
-    });
-
-    switchButtons.forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
-    });
-
-    localStorage.setItem("lang", lang);
-  }
-  switchButtons.forEach((button) => {
-    button.addEventListener("click", function () {
-      const selectedLang = this.getAttribute("data-lang");
-      if (!selectedLang) return;
-      applyLangToAll(selectedLang);
-    });
+  document.querySelectorAll(".js-switch-button").forEach((button) => {
+    button.addEventListener("click", () => applyLang(button.dataset.lang));
   });
 
-  applyLangToAll(currentLang);
-  let debounceTimer = null;
+  applyLang(storedLang());
+
+  // Content added or relabelled later (custom selects, FAQ toggles, ...)
   const observer = new MutationObserver((mutations) => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      mutations.forEach((mutation) => {
-        mutation.addedNodes.forEach((node) => {
-          if (node.nodeType !== Node.ELEMENT_NODE) return;
-          if (node.matches && node.matches("[data-en][data-ua]")) {
-            applyLangToElement(node, currentLang);
-          }
-          node.querySelectorAll &&
-            node.querySelectorAll("[data-en][data-ua]").forEach((el) => {
-              applyLangToElement(el, currentLang);
-            });
-
-          node.querySelectorAll &&
-            node.querySelectorAll(searchInputsSelector).forEach((input) => {
-              const ph = input.getAttribute(`data-${currentLang}`);
-              if (ph) input.placeholder = ph;
-              input.dataset._langApplied = currentLang;
-            });
-        });
-
-        if (mutation.type === "characterData") {
-          const parent = mutation.target.parentElement;
-          if (
-            parent &&
-            parent.matches &&
-            parent.matches("[data-en][data-ua]")
-          ) {
-            applyLangToElement(parent, currentLang);
-          }
-        }
-
-        if (mutation.type === "attributes") {
-          const target = mutation.target;
-          if (
-            target &&
-            target.matches &&
-            target.matches("[data-en][data-ua]")
-          ) {
-            applyLangToElement(target, currentLang);
-          }
-        }
-      });
-
-      debounceTimer = null;
-    }, 80);
+    for (const mutation of mutations) {
+      if (mutation.type === "attributes") {
+        translateElement(mutation.target, currentLang);
+      } else {
+        mutation.addedNodes.forEach((node) => translateTree(node, currentLang));
+      }
+    }
   });
-
   observer.observe(document.body, {
     childList: true,
     subtree: true,
-    characterData: true,
     attributes: true,
     attributeFilter: ["data-en", "data-ua"],
   });

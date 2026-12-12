@@ -3777,3 +3777,6 @@ video,
   color: var(--color-grey);
   text-align: right;
 }
+
+// Rules added by the 2026-12 audit fixes (also present in css/style.css)
+@import "./audit-fixes";

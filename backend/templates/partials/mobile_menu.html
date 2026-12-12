@@ -1,0 +1,8 @@
+<ul class="mobile-menu" aria-label="Mobile navigation">
+  <li class="abt_us"><a class="link" href="{% url 'index' %}" data-en="ABOUT US" data-ua="ПРО НАС">ABOUT US</a></li>
+  <li><a class="link" href="{% url 'uni-list' %}" data-en="UNI LIST" data-ua="СПИСОК ВНЗ">UNI LIST</a></li>
+  <li><a class="link" href="{% url 'program-list' %}" data-en="PROGRAM LIST" data-ua="ПРОГРАМИ">PROGRAM LIST</a></li>
+  <li><a class="link" href="{% url 'faq' %}" data-en="FAQ" data-ua="FAQ">FAQ</a></li>
+  <li>{% include "partials/lang_switch.html" with switch_class="mobile-language-switch" %}</li>
+</ul>
+<div class="overlay" aria-hidden="true"></div>
