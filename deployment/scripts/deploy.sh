@@ -132,6 +132,28 @@ if [ -s "$STATE_DIR/deployed_commit" ]; then
 elif [ -z "${PREV_COMMIT:-}" ]; then
     PREV_COMMIT="$(git rev-parse -q --verify ORIG_HEAD 2>/dev/null || git rev-parse HEAD)"
 fi
+# Retry of a first deploy that stopped early: CI had already checked out a
+# commit with this pipeline, so that is what it passes as the previous release,
+# but the old workflow never deployed it: the containers still run the release
+# the old workflow deployed. That is the newest first-parent ancestor whose
+# workflow did not call deploy.sh yet.
+uses_deploy_sh() {
+    case "$(git show "$1:.github/workflows/deploy.yml" 2>/dev/null || true)" in
+        *deployment/scripts/deploy.sh*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+RETRY_OF_FIRST_DEPLOY=0
+if [ ! -s "$STATE_DIR/deployed_commit" ] && uses_deploy_sh "$PREV_COMMIT"; then
+    for c in $(git rev-list --first-parent --max-count=200 "$PREV_COMMIT"); do
+        if ! uses_deploy_sh "$c"; then
+            PREV_COMMIT="$c"
+            RETRY_OF_FIRST_DEPLOY=1
+            warn "Retrying the first deploy: the running release is $(git rev-parse --short=12 "$c") (deployed by the old workflow)"
+            break
+        fi
+    done
+fi
 
 # ---------- 2. Data safety: which compose project owns the database? ----------
 container_exists() { docker inspect "$1" >/dev/null 2>&1; }
@@ -208,12 +230,49 @@ else
 fi
 
 # ---------- 4. Build and verify the new images ----------
-# Remember what is running now, for the rollback.
-if container_exists "$WEB_CONTAINER"; then
-    docker image tag "$(docker inspect -f '{{.Image}}' "$WEB_CONTAINER")" studentabroad-web:rollback
-fi
-if container_exists "$NGINX_CONTAINER"; then
-    docker image tag "$(docker inspect -f '{{.Image}}' "$NGINX_CONTAINER")" studentabroad-nginx:rollback
+# Remember what is running now, for the rollback. The image of a running
+# container is not always still in Docker's image store (for example after
+# Docker was upgraded to another image store): then use the image name the
+# container was started from, and as a last resort build the running release
+# from git (below), all before anything is switched.
+remember_running_image() {  # $1 container, $2 service
+    local id ref
+    container_exists "$1" || return 0
+    id="$(docker inspect -f '{{.Image}}' "$1" 2>/dev/null || true)"
+    ref="$(docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null || true)"
+    if [ -n "$id" ] && docker image tag "$id" "studentabroad-$2:rollback" 2>/dev/null; then
+        return 0
+    fi
+    if [ -n "$ref" ] && docker image tag "$ref" "studentabroad-$2:rollback" 2>/dev/null; then
+        warn "Image of the running $2 container is not in Docker's image store; using '$ref' for the rollback"
+        return 0
+    fi
+    return 1
+}
+ROLLBACK_BUILD=()
+remember_running_image "$WEB_CONTAINER" web || ROLLBACK_BUILD+=(web)
+remember_running_image "$NGINX_CONTAINER" nginx || ROLLBACK_BUILD+=(nginx)
+if [ ${#ROLLBACK_BUILD[@]} -gt 0 ]; then
+    warn "Images of the running release (${ROLLBACK_BUILD[*]}) are not in Docker's image store; building them from $(git rev-parse --short=12 "$PREV_COMMIT") so a rollback stays possible ..."
+    ROLLBACK_SRC="$STATE_DIR/rollback-src"
+    git worktree remove --force "$ROLLBACK_SRC" >/dev/null 2>&1 || rm -rf "$ROLLBACK_SRC"
+    git worktree prune
+    git worktree add --detach --quiet "$ROLLBACK_SRC" "$PREV_COMMIT" \
+        || die "Could not check out $PREV_COMMIT to rebuild the running release; nothing was changed"
+    # Same build contexts as in docker-compose.prod.yml (old and new layouts).
+    for svc in "${ROLLBACK_BUILD[@]}"; do
+        if [ "$svc" = web ]; then
+            build_args=(-f "$ROLLBACK_SRC/backend/Dockerfile" "$ROLLBACK_SRC")
+        else
+            build_args=("$ROLLBACK_SRC/deployment/nginx")
+        fi
+        if ! docker build -q -t "studentabroad-$svc:rollback" "${build_args[@]}" >/dev/null; then
+            git worktree remove --force "$ROLLBACK_SRC" >/dev/null 2>&1 || true
+            die "Could not rebuild the running $svc image for the rollback; nothing was changed"
+        fi
+    done
+    git worktree remove --force "$ROLLBACK_SRC" >/dev/null 2>&1 || true
+    log "Rollback images rebuilt from $(git rev-parse --short=12 "$PREV_COMMIT")"
 fi
 # The previous compose file may name images differently; make sure its
 # default names point at the images that are running now.
@@ -226,11 +285,14 @@ for svc in web nginx; do
 done
 # The compose file the running containers were started with. CI copies it
 # just before updating the code (so local edits on the server are included);
-# when deploy.sh is run by hand, take it from the previous commit.
+# when deploy.sh is run by hand, or when CI already had the new code checked
+# out (retry of a first deploy), take it from the running release's commit.
 ROLLBACK_COMPOSE="$STATE_DIR/rollback-compose.yml"
-if [ -s "$STATE_DIR/pre-deploy-compose.yml" ]; then
+if [ -s "$STATE_DIR/pre-deploy-compose.yml" ] && [ "$RETRY_OF_FIRST_DEPLOY" = 0 ]; then
     mv -f "$STATE_DIR/pre-deploy-compose.yml" "$ROLLBACK_COMPOSE"
-elif ! git show "$PREV_COMMIT:$COMPOSE_FILE" > "$ROLLBACK_COMPOSE" 2>/dev/null; then
+elif git show "$PREV_COMMIT:$COMPOSE_FILE" > "$ROLLBACK_COMPOSE" 2>/dev/null; then
+    rm -f "$STATE_DIR/pre-deploy-compose.yml"
+else
     cp "$COMPOSE_FILE" "$ROLLBACK_COMPOSE"
 fi
 
